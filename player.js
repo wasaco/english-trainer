@@ -1,0 +1,573 @@
+"use strict";
+// 教材の画面。本文の表示、再生、単語の欄。
+//
+// 再生には2種類ある。
+// - 1文だけ: 文をタップするか、文の ▶ を押したとき。その文の終わりで必ず止まる
+// - 続けて: 下の大きな ▶ を押したとき。最後まで進む
+
+const audio = new Audio();
+audio.preload = "auto";
+
+const state = {
+  wanted: null,      // 開こうとしている教材のID
+  loaded: null,      // 表示中の教材のID
+  episode: null,
+  duration: 0,
+  sentences: [],     // {words: [{w, s, e, el, note}], s, e, ja, index, el}
+  timed: false,      // 文と単語の時刻があるか
+  current: -1,       // 今いる文
+  single: false,     // 1文だけの再生か
+  rate: 1,
+  mode: "en",
+  repeat: "off",
+  stopAt: null,      // この時刻で止めて onStop を呼ぶ
+  onStop: null,
+  gapTimer: null,    // くり返しの待ち時間
+  selected: null,
+  audioUrl: null,
+  savedAt: 0,        // 最後に位置を記録した時刻
+};
+
+const PLAY_ICON = "▶";
+const PAUSE_ICON = "❚❚";
+
+// ---------- 本文の表示 ----------
+
+function renderSentence(sentence, hasJa) {
+  const row = element("div", "sentence");
+  row.dataset.index = sentence.index;
+  const play = textButton(PLAY_ICON, null, "row-play");
+  play.disabled = !state.timed;
+  play.setAttribute("aria-label", "この文だけ再生");
+
+  const body = element("div", "sentence-body");
+  const text = english("p", "en");
+  for (const word of sentence.words) {
+    word.el = element("span", word.note ? "w phrase" : "w", word.w);
+    text.append(word.el, " ");
+  }
+  body.append(text);
+  if (hasJa) body.append(element("p", "ja", sentence.ja));
+  body.append(textButton("まねる", null, "shadow-open"));
+
+  const toggle = textButton("訳", null, "ja-toggle");
+  toggle.setAttribute("aria-label", "この文の日本語訳");
+  row.append(play, body, toggle);
+  sentence.el = row;
+  return row;
+}
+
+function renderScript(episode) {
+  const roles = Object.fromEntries(
+    episode.speakers.map((s) => [s.id, [s.name, s.role].filter(Boolean).join("・")])
+  );
+  const sections = new Map(episode.sections.map((s) => [s.sentence, s]));
+  const blocks = [];
+  let previous = null;
+  for (const line of episode.lines) {
+    const turn = element("div", "turn");
+    if (line.speaker !== previous && episode.speakers.length > 1) {
+      turn.append(element("div", "speaker", `${line.speaker}: ${roles[line.speaker] || ""}`));
+    }
+    previous = line.speaker;
+    for (const sentence of line.sentences) {
+      const section = sections.get(sentence.id);
+      if (section) {
+        const heading = element("h2", "section", section.title_ja || section.title);
+        heading.id = `section-${sentence.id}`;
+        turn.append(heading);
+      }
+      turn.append(renderSentence(sentence, !line.ja));
+    }
+    if (line.ja) turn.append(element("p", "ja", line.ja)); // 文ごとに分けられなかった訳
+    blocks.push(turn);
+  }
+  $("script").replaceChildren(...blocks);
+  $("sections").hidden = !episode.sections.length;
+  $("sections").replaceChildren(...episode.sections.map((s) =>
+    textButton(s.title_ja || s.title, () =>
+      $(`section-${s.sentence}`).scrollIntoView({ behavior: "smooth", block: "start" }))));
+}
+
+function renderGlossary(episode, ranges) {
+  $("tab-glossary").replaceChildren(...episode.glossary.map((item, i) => {
+    const li = element("li");
+    const head = element("div", "phrase-head");
+    if (ranges[i]) {
+      const play = textButton(PLAY_ICON, () => preview(ranges[i], state.rate), "row-play");
+      play.setAttribute("aria-label", `${item.surface} を聞く`);
+      head.append(play);
+    }
+    const sentence = episode.sentences.find((s) => s.words.some((w) => w.note === item));
+    head.append(english("strong", "", item.phrase),
+      addCardButton(item, sentence ? sentenceText(sentence) : "", item.surface));
+    li.append(head, element("p", "", item.meaning_ja), element("p", "muted", item.usage_ja),
+      english("p", "muted", item.example));
+    return li;
+  }));
+  if (!episode.glossary.length) {
+    $("tab-glossary").append(element("li", "empty", "この教材には語句の一覧がありません。"));
+  }
+}
+
+function renderEpisode(episode) {
+  state.episode = episode;
+  state.timed = episode.timed;
+  state.sentences = episode.sentences;
+  state.current = -1;
+  state.single = false;
+  state.selected = null;
+  const ranges = episode.glossary.map((item) =>
+    linkPhrase(item, episode.lines.map((line) => line.sentences.flatMap((s) => s.words))));
+  $("title").textContent = episode.title;
+  $("summary").textContent = episode.summary_ja;
+  renderScript(episode);
+  renderGlossary(episode, ranges);
+  for (const id of ["prev", "next"]) $(id).disabled = !state.timed;
+  showPanel("controls");
+}
+
+// ---------- 読み込み ----------
+
+async function openEpisode(id) {
+  state.wanted = id;
+  if (state.loaded === id) return;
+  unloadEpisode();
+  showMessage("教材を読み込んでいます…");
+  try {
+    if (!home.episodes.some((e) => e.id === id)) await loadList();
+    const entry = home.episodes.find((e) => e.id === id);
+    if (!entry) throw new Error("一覧に見つかりません。設定の「教材の一覧を更新」を押してください");
+    // 音声は丸ごと読み込む。位置の移動が確実で、通信も1回で済む
+    const { episode: raw, blob } = await store.episode(entry);
+    if (state.wanted !== id) return; // 読み込み中に別の画面へ移った
+    const episode = toEpisode(raw);
+    state.audioUrl = URL.createObjectURL(blob);
+    audio.src = state.audioUrl;
+    showDuration(episode.duration);
+    renderEpisode(episode);
+    $("source").textContent = [collectionName(entry), entry.topic, entry.level]
+      .filter(Boolean).join("・");
+    state.loaded = id;
+    resumePosition(id);
+    openTalk(id, episode);
+    showPlayTab("script");
+    updatePlayer();
+    showMessage(episode.timed ? "" : "この教材には文と単語の時刻がないため、1文ずつの再生は使えません。");
+    clip.samples = prepareSamples(episode, blob);
+  } catch (error) {
+    if (state.wanted === id) showError("教材を読み込めません", error);
+  }
+}
+
+/** 波形を読み取り、文と単語の境目を直す。時間がかかるので、表示の後に裏で行う。 */
+async function prepareSamples(episode, blob) {
+  try {
+    const samples = await decodeAudio(blob);
+    if (episode.timed) {
+      refineTimes(episode.sentences.flatMap((s) => s.words), samples);
+      episode.sentences.forEach(syncSentence);
+    }
+    return samples;
+  } catch {
+    return null;
+  }
+}
+
+/** 前の教材の音声と波形を手放し、メモリを空ける。 */
+function unloadEpisode() {
+  leavePlay();
+  if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
+  audio.removeAttribute("src");
+  state.audioUrl = null;
+  state.loaded = null;
+  clip.samples = Promise.resolve(null);
+  $("player").hidden = true;
+  $("title").textContent = "";
+  $("source").textContent = "";
+  $("summary").textContent = "";
+  for (const id of ["script", "sections", "tab-glossary", "talk", "attempts"]) {
+    $(id).replaceChildren();
+  }
+}
+
+/** 教材の画面を離れるとき。再生と録音を止める。 */
+function leavePlay() {
+  pausePlayback();
+  clip.audio.pause();
+  cancelRecording();
+}
+
+function resumePosition(id) {
+  const saved = progress[id];
+  if (!saved || !saved.t || saved.t > state.duration - 3) return;
+  audio.currentTime = saved.t;
+  if (!state.timed) return;
+  setCurrent(sentenceAt(saved.t), false);
+  requestAnimationFrame(() =>
+    state.sentences[state.current].el.scrollIntoView({ block: "center" }));
+}
+
+// ---------- 再生 ----------
+
+function clearPending() {
+  clearTimeout(state.gapTimer);
+  state.gapTimer = null;
+  state.stopAt = null;
+  state.onStop = null;
+  $("status").textContent = "";
+}
+
+function reportPlayError(error) {
+  if (error.name !== "AbortError") showMessage(`再生できません: ${error.message}`);
+}
+
+const isActive = () => !audio.paused || state.gapTimer !== null;
+
+function pausePlayback() {
+  clearPending();
+  audio.pause();
+  savePosition();
+  updatePlayer();
+}
+
+function sentenceAt(time) {
+  let found = 0;
+  for (const sentence of state.sentences) {
+    if (sentence.s > time + 0.02) break;
+    found = sentence.index;
+  }
+  return found;
+}
+
+/** 文の終わり。次の文の頭が混ざらない範囲で少し余韻を残す。 */
+function sentenceEnd(index) {
+  const { e } = state.sentences[index];
+  const next = state.sentences[index + 1];
+  return next ? Math.max(e, Math.min(e + 0.15, next.s)) : e + 0.15;
+}
+
+/** 今の文の終わりで止める。くり返し中は、間を置いて同じ文に戻る。 */
+function stopAtEnd(index) {
+  state.stopAt = sentenceEnd(index);
+  state.onStop = () => {
+    audio.pause();
+    if (state.repeat !== "off") {
+      const { s, e } = state.sentences[index];
+      const gap = state.repeat === "gap";
+      if (gap) $("status").textContent = "まねして言ってみよう";
+      state.gapTimer = setTimeout(() => playSentence(index, state.single),
+        gap ? ((e - s) / state.rate) * 1200 + 500 : 400);
+    }
+    savePosition();
+    updatePlayer();
+  };
+}
+
+/** 今の位置から再生する。 */
+function playFromHere() {
+  clearPending();
+  clip.audio.pause();
+  if (state.timed && (state.single || state.repeat !== "off")) {
+    stopAtEnd(Math.max(0, state.current));
+  }
+  audio.playbackRate = state.rate;
+  audio.play().catch(reportPlayError);
+  updatePlayer();
+}
+
+function playSentence(index, single = true) {
+  state.single = single;
+  audio.currentTime = state.sentences[index].s;
+  setCurrent(index);
+  playFromHere();
+}
+
+/** 文の途中で止まっているか。 */
+function midSentence() {
+  const sentence = state.sentences[state.current];
+  return Boolean(sentence)
+    && audio.currentTime > sentence.s + 0.1 && audio.currentTime < sentence.e - 0.1;
+}
+
+/** 文の ▶ や文そのものを押したとき。再生中なら止め、途中なら続き、それ以外は頭から。 */
+function toggleSentence(index) {
+  if (index === state.current && isActive()) pausePlayback();
+  else if (index === state.current && state.single && midSentence()) playFromHere();
+  else playSentence(index);
+}
+
+/** 下の大きな ▶。1文の途中で止めていたときは、その文の続きだけを再生する。 */
+function togglePlay() {
+  if (isActive()) {
+    pausePlayback();
+    return;
+  }
+  if (!(state.single && midSentence())) state.single = false;
+  if (audio.ended || audio.currentTime >= state.duration - 0.1) {
+    audio.currentTime = 0;
+    if (state.timed) setCurrent(0);
+  }
+  playFromHere();
+}
+
+function seekTo(time) {
+  const active = isActive();
+  clearPending();
+  audio.currentTime = clamp(time, 0, state.duration);
+  if (state.timed) setCurrent(sentenceAt(audio.currentTime));
+  if (active) playFromHere();
+  updatePlayer();
+}
+
+function stepSentence(step) {
+  const index = Math.max(0, state.current);
+  // 文の途中で「前の文」を押したら、まずその文の頭に戻る
+  const restart = step < 0 && audio.currentTime > state.sentences[index].s + 1;
+  const target = clamp(restart ? index : index + step, 0, state.sentences.length - 1);
+  playSentence(target, state.single);
+}
+
+/** 単語や語句だけを聞く。本編は今の位置で止めておく。 */
+function preview(range, rate) {
+  pausePlayback();
+  playClip(range, rate).catch(reportPlayError);
+}
+
+function finishRange() {
+  const callback = state.onStop;
+  state.stopAt = null;
+  state.onStop = null;
+  if (callback) callback();
+}
+
+function savePosition(finished = false) {
+  if (!state.loaded || !audio.currentTime) return;
+  state.savedAt = Date.now();
+  const t = finished ? 0 : audio.currentTime;
+  recordProgress(state.loaded, t, finished || audio.currentTime > state.duration * 0.97);
+}
+
+// timeupdate は間隔が粗く文の終わりで止められないため、自分で見張る
+setInterval(() => {
+  if (audio.paused) return;
+  if (state.stopAt !== null && audio.currentTime >= state.stopAt) {
+    finishRange();
+    return;
+  }
+  // 1文だけの再生中は、次の文の頭に触れても今の文にとどまる
+  if (state.timed && state.stopAt === null) setCurrent(sentenceAt(audio.currentTime));
+  if (Date.now() - state.savedAt > 5000) savePosition();
+  updatePlayer();
+}, 30);
+
+audio.addEventListener("ended", () => {
+  const single = state.stopAt !== null;
+  if (single) finishRange();
+  savePosition(!single);
+  updatePlayer();
+});
+
+// iPhone は再生を始めるまで音声の長さを教えないので、教材側の値を先に使う
+function showDuration(seconds) {
+  state.duration = seconds;
+  $("seek").max = seconds;
+  $("total").textContent = clock(seconds);
+}
+audio.addEventListener("loadedmetadata", () => showDuration(audio.duration));
+
+// ---------- 表示の更新 ----------
+
+const shown = { row: null, word: null, active: null };
+
+function setCurrent(index, scroll = true) {
+  if (index === state.current) return;
+  state.sentences[state.current]?.el.classList.remove("current");
+  state.current = index;
+  const row = state.sentences[index].el;
+  row.classList.add("current");
+  if (scroll) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function highlightWord() {
+  let word = null;
+  if (state.timed && !audio.paused && state.current >= 0) {
+    const now = audio.currentTime;
+    word = state.sentences[state.current].words.findLast((w) => w.s <= now)?.el || null;
+  }
+  if (word === shown.word) return;
+  shown.word?.classList.remove("now");
+  word?.classList.add("now");
+  shown.word = word;
+}
+
+function updatePlayer() {
+  $("seek").value = audio.currentTime;
+  $("now").textContent = clock(audio.currentTime);
+  highlightWord();
+  const active = isActive();
+  const row = active ? state.sentences[state.current]?.el || null : null;
+  if (row === shown.row && active === shown.active) return;
+  if (shown.row) shown.row.querySelector(".row-play").textContent = PLAY_ICON;
+  if (row) row.querySelector(".row-play").textContent = PAUSE_ICON;
+  $("play").textContent = active ? PAUSE_ICON : PLAY_ICON;
+  $("play").setAttribute("aria-label", active ? "一時停止" : "続けて再生");
+  Object.assign(shown, { row, active });
+}
+
+/** 下の欄は、操作・単語・まねる のどれか1つだけを出す。 */
+function showPanel(name) {
+  for (const panel of ["controls", "word", "shadow"]) $(`panel-${panel}`).hidden = panel !== name;
+}
+
+function closePanel() {
+  state.selected?.word.el.classList.remove("selected");
+  state.selected = null;
+  cancelRecording();
+  showPanel("controls");
+}
+
+function showPlayTab(tab) {
+  if (tab !== "script") pausePlayback();
+  if (tab !== "speak") cancelRecording();
+  for (const name of ["script", "glossary", "speak"]) $(`tab-${name}`).hidden = name !== tab;
+  press($("play-tabs"), "tab", tab);
+  $("player").hidden = tab !== "script";
+  if (tab === "speak") renderTalk();
+}
+
+// ---------- 単語 ----------
+
+function selectWord(word, sentenceIndex) {
+  state.selected?.word.el.classList.remove("selected");
+  state.selected = { word, sentenceIndex };
+  word.el.classList.add("selected");
+  $("word-text").textContent = bareWord(word.w);
+  showWordNote();
+  for (const id of ["word-play", "word-slow", "word-phrase", "word-sentence"]) {
+    $(id).disabled = !state.timed;
+  }
+  showPanel("word");
+  state.sentences[sentenceIndex].el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  if (state.timed) preview(word, state.rate);
+}
+
+$("word-play").addEventListener("click", () => preview(state.selected.word, state.rate));
+$("word-slow").addEventListener("click", () => preview(state.selected.word, 0.6));
+$("word-phrase").addEventListener("click", () => preview(state.selected.word.phraseRange, state.rate));
+$("word-sentence").addEventListener("click", () => toggleSentence(state.selected.sentenceIndex));
+for (const button of document.querySelectorAll(".panel-close")) {
+  button.addEventListener("click", closePanel);
+}
+
+// 本文のタップ。単語ごとではなく、まとめて1か所で受ける
+$("script").addEventListener("click", (event) => {
+  const row = event.target.closest(".sentence");
+  if (!row) return;
+  const index = Number(row.dataset.index);
+  if (event.target.closest(".row-play")) {
+    toggleSentence(index);
+  } else if (event.target.closest(".ja-toggle")) {
+    const ja = row.querySelector(".ja") || row.parentElement.querySelector(":scope > .ja");
+    ja.classList.toggle("shown");
+  } else if (event.target.closest(".shadow-open")) {
+    openShadow(index);
+  } else if (event.target.closest(".en")) {
+    if (state.mode === "hide" && !row.classList.contains("revealed")) {
+      row.classList.add("revealed");
+      return;
+    }
+    // 最初のタップで文を再生し、今いる文では単語を選べる
+    const span = event.target.closest(".w");
+    const word = span && state.sentences[index].words.find((w) => w.el === span);
+    if (word && (index === state.current || !state.timed)) selectWord(word, index);
+    else if (state.timed) toggleSentence(index);
+  }
+});
+
+// ---------- 表示と再生の設定(この端末の中だけに保存) ----------
+
+const MODE_NAMES = { hide: "字幕なし", en: "英語", ja: "英語＋訳" };
+const REPEAT_NAMES = { off: "くり返さない", one: "1文をくり返す", gap: "まねる間あり" };
+const option = (name) => document.querySelector(`#option-panel [data-option="${name}"]`);
+const optionButton = (name) => document.querySelector(`#options [data-open="${name}"]`);
+
+function setMode(mode) {
+  state.mode = mode;
+  document.body.dataset.mode = mode;
+  localStorage.setItem("mode", mode);
+  for (const name of ["revealed", "shown"]) {
+    document.querySelectorAll(`.${name}`).forEach((el) => el.classList.remove(name));
+  }
+  press(option("mode"), "value", mode);
+  optionButton("mode").textContent = MODE_NAMES[mode];
+}
+
+function setRate(rate) {
+  state.rate = clamp(Math.round(rate * 20) / 20, 0.5, 1.5);
+  $("rate").value = state.rate;
+  $("rate-text").textContent = `${state.rate.toFixed(2)}倍`;
+  optionButton("rate").textContent = `速さ ${state.rate.toFixed(2)}`;
+  localStorage.setItem("rate", state.rate);
+  audio.playbackRate = state.rate;
+}
+
+function setRepeat(repeat) {
+  const active = isActive();
+  state.repeat = repeat;
+  press(option("repeat"), "value", repeat);
+  optionButton("repeat").textContent = REPEAT_NAMES[repeat];
+  if (active) playFromHere();
+}
+
+function setTextSize(size) {
+  document.body.dataset.size = size;
+  localStorage.setItem("size", size);
+  press(option("size"), "value", size);
+}
+
+function toggleOption(name) {
+  const open = !$("option-panel").hidden && !option(name).hidden;
+  for (const group of $("option-panel").children) group.hidden = group.dataset.option !== name;
+  $("option-panel").hidden = open;
+  press($("options"), "open", open ? null : name);
+}
+
+$("options").addEventListener("click", (event) => {
+  if (event.target.dataset.open) toggleOption(event.target.dataset.open);
+});
+for (const [name, apply] of [["mode", setMode], ["repeat", setRepeat], ["size", setTextSize]]) {
+  option(name).addEventListener("click", (event) => {
+    if (event.target.dataset.value) apply(event.target.dataset.value);
+  });
+}
+
+$("play-tabs").addEventListener("click", (event) => {
+  if (event.target.dataset.tab && state.loaded) showPlayTab(event.target.dataset.tab);
+});
+$("play").addEventListener("click", togglePlay);
+$("prev").addEventListener("click", () => stepSentence(-1));
+$("next").addEventListener("click", () => stepSentence(1));
+$("back").addEventListener("click", () => seekTo(audio.currentTime - 3));
+$("forward").addEventListener("click", () => seekTo(audio.currentTime + 3));
+$("seek").addEventListener("input", (event) => seekTo(Number(event.target.value)));
+$("rate").addEventListener("input", (event) => setRate(Number(event.target.value)));
+
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || $("player").hidden) return;
+  if (document.querySelector("dialog[open]")) return;
+  // スライダーを触った直後でも、スペースキーの再生・停止は効かせる
+  const slider = event.target.matches("input[type=range]") && event.key === " ";
+  if (event.target.matches("input, select, textarea") && !slider) return;
+  const actions = {
+    " ": togglePlay,
+    ArrowLeft: () => seekTo(audio.currentTime - 3),
+    ArrowRight: () => seekTo(audio.currentTime + 3),
+    ArrowUp: () => setRate(state.rate + 0.05),
+    ArrowDown: () => setRate(state.rate - 0.05),
+    Escape: closePanel,
+  };
+  if (!actions[event.key]) return;
+  event.preventDefault();
+  actions[event.key]();
+});

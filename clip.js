@@ -7,10 +7,11 @@ const REACH = 0.07;    // 境目を探す範囲(前後の秒数)
 const MIN_LENGTH = 0.14; // 単語の再生の最低の長さ(秒)
 const QUIET = 0.01;   // これより小さい音は無音とみなす
 
-const clip = { samples: null, audio: new Audio(), url: null };
+// samples は波形の読み取りが終わると届く。教材の表示と再生は、これを待たない
+const clip = { samples: Promise.resolve(null), audio: new Audio(), url: null };
 
-async function decodeAudio(blob) {
-  const context = new OfflineAudioContext(1, 1, SAMPLE_RATE);
+async function decodeAudio(blob, rate = SAMPLE_RATE) {
+  const context = new OfflineAudioContext(1, 1, rate);
   const buffer = await context.decodeAudioData(await blob.arrayBuffer());
   return buffer.getChannelData(0);
 }
@@ -40,8 +41,7 @@ function quietPoint(samples, time) {
 }
 
 /** 教材の全単語の開始・終了を、波形に合わせて直す。 */
-function refineTimes(lines, samples) {
-  const words = lines.flatMap((line) => line.words || []);
+function refineTimes(words, samples) {
   let floor = 0;
   words.forEach((word, i) => {
     const previous = words[i - 1];
@@ -79,7 +79,11 @@ function cutWav(samples, range) {
   for (let i = 0; i < fadeOut; i++) part[part.length - 1 - i] *= i / fadeOut;
 
   // 直後に止まる端末でも終わりが欠けないよう、短い無音を足す
-  const tail = Math.round(0.1 * SAMPLE_RATE);
+  return encodeWav(part, SAMPLE_RATE, Math.round(0.1 * SAMPLE_RATE));
+}
+
+/** 16bit・モノラルの WAV にする。tail は最後に足す無音の長さ(サンプル数)。 */
+function encodeWav(part, rate, tail = 0) {
   const view = new DataView(new ArrayBuffer(44 + (part.length + tail) * 2));
   const text = (at, value) => [...value].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
   text(0, "RIFF");
@@ -88,8 +92,8 @@ function cutWav(samples, range) {
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, 1, true);
-  view.setUint32(24, SAMPLE_RATE, true);
-  view.setUint32(28, SAMPLE_RATE * 2, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
   view.setUint16(32, 2, true);
   view.setUint16(34, 16, true);
   text(36, "data");
@@ -101,10 +105,18 @@ function cutWav(samples, range) {
 }
 
 /** 範囲だけを再生する。本編の再生位置は動かさない。 */
-function playClip(range, rate) {
+async function playClip(range, rate) {
+  clip.audio.pause();
+  const samples = await clip.samples;
+  if (!samples) throw new Error("音声の波形を読み取れませんでした");
+  return playBlob(cutWav(samples, range), rate);
+}
+
+/** 短い音声を再生する。再生の終わりは clip.audio の ended で分かる。 */
+function playBlob(blob, rate = 1) {
   clip.audio.pause();
   if (clip.url) URL.revokeObjectURL(clip.url);
-  clip.url = URL.createObjectURL(cutWav(clip.samples, range));
+  clip.url = URL.createObjectURL(blob);
   clip.audio.src = clip.url;
   clip.audio.defaultPlaybackRate = rate;
   clip.audio.playbackRate = rate;
