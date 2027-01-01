@@ -50,6 +50,7 @@ function route() {
   if (screen === "play") openEpisode(decodeURIComponent(id));
   if (screen === "vocab") renderVocab();
   if (screen === "review") startReview(name === "practice");
+  if (screen === "vocab" || screen === "review") fillExamples();
   if (screen === "settings") loadSettings();
 }
 
@@ -69,15 +70,15 @@ function addTopicRow(name = "", weight = 20) {
   nameInput.type = "text";
   nameInput.required = true;
   nameInput.value = name;
-  nameInput.setAttribute("aria-label", "テーマ");
+  nameInput.setAttribute("aria-label", "Topic");
   const weightInput = element("input");
   weightInput.type = "number";
   weightInput.min = 0;
   weightInput.step = "any";
   weightInput.required = true;
   weightInput.value = weight;
-  weightInput.setAttribute("aria-label", "比率");
-  row.append(nameInput, weightInput, textButton("削除", () => row.remove()));
+  weightInput.setAttribute("aria-label", "Weight");
+  row.append(nameInput, weightInput, textButton("Remove", () => row.remove()));
   $("set-topics").append(row);
 }
 
@@ -86,11 +87,11 @@ const textLines = (text) => text.split("\n").map((x) => x.trim()).filter(Boolean
 async function loadSettings() {
   $("reconnect").hidden = LOCAL;
   $("settings-form").hidden = true;
-  $("settings-loading").textContent = "読み込んでいます…";
+  $("settings-loading").textContent = "Loading…";
   try {
     savedSettings = await store.getSettings();
   } catch (error) {
-    $("settings-loading").textContent = `設定を読み込めません: ${error.message}`;
+    $("settings-loading").textContent = `Could not load settings:${error.message}`;
     return;
   }
   $("settings-loading").textContent = "";
@@ -112,7 +113,7 @@ $("settings-form").addEventListener("submit", async (event) => {
     return { name: name.value.trim(), weight: Number(weight.value) };
   });
   if (!topics.some((t) => t.name && t.weight > 0)) {
-    $("settings-error").textContent = "比率が0より大きいテーマを、少なくとも1つ入れてください。";
+    $("settings-error").textContent = "Add at least one topic with a weight above 0.";
     return;
   }
   const body = {
@@ -127,20 +128,20 @@ $("settings-form").addEventListener("submit", async (event) => {
     $("settings-error").textContent = "";
     await store.putSettings(body);
     savedSettings = body;
-    showMessage("設定を保存しました。次に作る教材から反映されます。");
+    showMessage("Saved. This applies from the next lesson you create.");
   } catch (error) {
-    $("settings-error").textContent = `保存できません: ${error.message}`;
+    $("settings-error").textContent = `Could not save:${error.message}`;
   }
 });
 
 $("refresh-list").addEventListener("click", async () => {
   $("refresh-list").disabled = true;
-  showMessage("Driveの教材を調べています…");
+  showMessage("Checking your Drive folder…");
   const before = $("message").textContent;
   await loadList(true);
   $("refresh-list").disabled = false;
   if (["", before].includes($("message").textContent)) {
-    showMessage(`一覧を更新しました。教材は${home.episodes.length}本です。`);
+    showMessage(`Lesson list updated. Total: ${home.episodes.length}`);
   }
 });
 
@@ -158,15 +159,15 @@ $("connect-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const connection = parseConnection($("connect-text").value);
   if (!connection) {
-    $("connect-error").textContent = "GASのURL（/exec で終わるもの）と合言葉の両方が必要です。";
+    $("connect-error").textContent = "Both the GAS URL (ending in /exec) and the passphrase are needed.";
     return;
   }
   $("connect-save").disabled = true;
-  $("connect-error").textContent = "確認しています…";
+  $("connect-error").textContent = "Checking…";
   try {
     await callDrive("list", {}, connection);
   } catch (error) {
-    $("connect-error").textContent = `つながりません: ${error.message}`;
+    $("connect-error").textContent = `Could not connect:${error.message}`;
     return;
   } finally {
     $("connect-save").disabled = false;

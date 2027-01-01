@@ -108,7 +108,7 @@ function encodeWav(part, rate, tail = 0) {
 async function playClip(range, rate) {
   clip.audio.pause();
   const samples = await clip.samples;
-  if (!samples) throw new Error("音声の波形を読み取れませんでした");
+  if (!samples) throw new Error("The audio could not be processed on this device");
   return playBlob(cutWav(samples, range), rate);
 }
 

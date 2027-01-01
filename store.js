@@ -20,7 +20,7 @@ function toBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result.split(",")[1]);
-    reader.onerror = () => reject(new Error("録音を読み取れません"));
+    reader.onerror = () => reject(new Error("The recording could not be read"));
     reader.readAsDataURL(blob);
   });
 }
@@ -29,7 +29,7 @@ const fromBase64 = (base64, type) =>
   new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type });
 
 async function needDrive() {
-  throw new Error("この機能は、Driveにつないだスマホ用のページで使えます");
+  throw new Error("This works only on the page connected to Google Drive");
 }
 
 const localStore = {
@@ -55,6 +55,7 @@ const localStore = {
   // PC だけのモードでは、単語帳はこのブラウザの中だけに保存する
   syncVocab: async (cards) => cards,
   explain: needDrive,
+  examples: needDrive,
   getSpeaking: async () => [],
   saveRecording: needDrive,
   getRecording: needDrive,
@@ -63,6 +64,8 @@ const localStore = {
 };
 
 // ---------- Google Drive ----------
+
+const OLD_GAS = "The GAS code is out of date. Deploy the latest Code.gs as a new version";
 
 function parseConnection(text) {
   const url = text.match(/https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec/)?.[0];
@@ -73,23 +76,22 @@ function parseConnection(text) {
 const savedConnection = () => readLocal("connection", null);
 
 async function callDrive(action, data = {}, connection = savedConnection()) {
-  if (!connection) throw Object.assign(new Error("まだつながっていません"), { reconnect: true });
+  if (!connection) throw Object.assign(new Error("Not connected yet"), { reconnect: true });
   // 本文を文字列で送ると、GAS が応答できない事前確認(プリフライト)が起きない
   const response = await fetch(connection.url, {
     method: "POST",
     body: JSON.stringify({ ...data, action, token: connection.token }),
   }).catch(() => {
-    throw new Error("通信できません。電波のよい所でもう一度試すか、GASの公開設定を確認してください");
+    throw new Error("No connection. Check your signal or the GAS access settings");
   });
   const result = await response.json().catch(() => {
-    throw new Error("GASから正しい応答がありません。公開設定が「全員」か確認してください");
+    throw new Error("Unexpected reply from GAS. Check that its access is set to \"Anyone\"");
   });
   if (result.error === "unauthorized") {
-    throw Object.assign(new Error("合言葉が一致しません"), { reconnect: true });
+    throw Object.assign(new Error("The passphrase does not match"), { reconnect: true });
   }
-  if (result.error === "不明な操作です") {
-    throw new Error("GASが古い版です。新しいCode.gsを「新バージョン」でデプロイしてください");
-  }
+  // 日本語の方は、前の版の GAS が返す文
+  if (["unknown action", "不明な操作です"].includes(result.error)) throw new Error(OLD_GAS);
   if (result.error) throw new Error(result.error);
   return result;
 }
@@ -100,9 +102,7 @@ const driveStore = {
   cachedList: () => readLocal("episode-list", []).filter((e) => e.id),
   async list(refresh = false) {
     const { episodes } = await callDrive("list", { refresh });
-    if (episodes.some((e) => !e.id)) {
-      throw new Error("GASが古い版です。新しいCode.gsを「新バージョン」でデプロイしてください");
-    }
+    if (episodes.some((e) => !e.id)) throw new Error(OLD_GAS);
     writeLocal("episode-list", episodes);
     return episodes;
   },
@@ -122,12 +122,13 @@ const driveStore = {
   },
   async getSettings() {
     const { settings } = await callDrive("getSettings");
-    if (!settings) throw new Error("Driveにまだ設定がありません。PCから一度教材を送ってください");
+    if (!settings) throw new Error("No settings in Drive yet. Send a lesson from your PC first");
     return settings;
   },
   putSettings: (settings) => callDrive("putSettings", { settings }),
   syncVocab: async (cards) => (await callDrive("syncVocab", { cards })).cards,
   explain: async (word, sentence) => (await callDrive("explain", { word, sentence })).item,
+  examples: async (cards) => (await callDrive("examples", { cards })).items,
   getSpeaking: async (episodeId) => (await callDrive("getSpeaking", { episodeId })).attempts,
   async saveRecording(blob, details) {
     const mime = blob.type.split(";")[0];
@@ -139,8 +140,11 @@ const driveStore = {
     return fromBase64(audio, mime);
   },
   deleteRecording: (recording) => callDrive("deleteRecording", { recording }),
-  async feedback(wav, details) {
-    return (await callDrive("feedback", { ...details, audio: await toBase64(wav) })).feedback;
+  async feedback(blob, details) {
+    // Gemini は m4a を audio/m4a と呼ぶ
+    const mime = blob.type.split(";")[0].replace("audio/mp4", "audio/m4a");
+    const audio = await toBase64(blob);
+    return (await callDrive("feedback", { ...details, mime, audio })).feedback;
   },
 };
 

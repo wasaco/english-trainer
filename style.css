@@ -283,6 +283,11 @@ summary { min-height: 32px; cursor: pointer; }
 .answer { font-size: 1.35rem; }
 #review { padding-top: 24px; }
 #review .wide { margin-top: 20px; }
+.hint-text { font-size: 1.15rem; letter-spacing: .12em; }
+.card-details { padding-top: 4px; }
+.card-details p { margin: 2px 0; }
+.example { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+.example > div { flex: 1; min-width: 0; padding-top: 8px; }
 .grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 20px; }
 .grades button { padding: 10px 2px; line-height: 1.3; }
 .grades small { display: block; color: var(--muted); }

@@ -3,8 +3,8 @@
 
 const PAGE_SIZE = 30;     // 一度に表示する行数
 const SEARCH_FROM = 10;   // 教材がこの数以上になったら検索欄を出す
-const SOURCE_NAMES = { gemini: "AI生成", script: "自作", audio: "その他の音声" };
-const STATE_NAMES = { all: "すべて", new: "まだ", started: "途中", done: "聞いた" };
+const SOURCE_NAMES = { gemini: "AI lessons", script: "My scripts", audio: "Other audio" };
+const STATE_NAMES = { all: "All", new: "New", started: "In progress", done: "Done" };
 
 const home = { episodes: [], collection: "all", state: "all", query: "", shown: PAGE_SIZE };
 
@@ -48,14 +48,18 @@ function chip(label, pressed, onClick) {
 }
 
 function minutes(seconds) {
-  return seconds < 60 ? `${Math.round(seconds)}秒` : `${Math.round(seconds / 60)}分`;
+  return seconds < 60 ? `${Math.round(seconds)} sec` : `${Math.round(seconds / 60)} min`;
 }
+
+/** 題名の下に出す説明。自作の台本のテーマは「自作」で、種類と重なるので省く。 */
+const episodeInfo = (e, ...more) =>
+  [collectionName(e), e.topic === "自作" ? "" : e.topic, e.level, ...more].filter(Boolean).join(" · ");
 
 function progressBar(entry) {
   const bar = element("progress");
   bar.max = entry.duration || 1;
   bar.value = progress[entry.id].t;
-  bar.setAttribute("aria-label", "聞いた位置");
+  bar.setAttribute("aria-label", "Progress");
   return bar;
 }
 
@@ -67,10 +71,10 @@ function renderHomeTop() {
   if (last) {
     const card = element("a", "card resume");
     card.href = `#/play/${last.id}`;
-    card.append(element("span", "muted", "続きから聞く"), english("strong", "", last.title));
+    card.append(element("span", "muted", "Continue listening"), english("strong", "", last.title));
     if (last.duration) {
       const left = Math.max(0, last.duration - progress[last.id].t);
-      card.append(element("span", "muted", `${collectionName(last)}・残り${clock(left)}`),
+      card.append(element("span", "muted", `${collectionName(last)} · ${clock(left)} left`),
         progressBar(last));
     }
     parts.push(card);
@@ -79,7 +83,7 @@ function renderHomeTop() {
   if (due) {
     const card = element("a", "card review-link");
     card.href = "#/review";
-    card.append(element("strong", "", `今日の復習 ${due}語`), element("span", "muted", "始める"));
+    card.append(element("strong", "", `${wordCount(due)} to review`), element("span", "muted", "Start"));
     parts.push(card);
   }
   $("home-top").replaceChildren(...parts);
@@ -97,9 +101,7 @@ function episodeRow(e) {
   const li = element("li");
   const link = element("a", "episode");
   link.href = `#/play/${e.id}`;
-  const details = [
-    collectionName(e), e.topic, e.level, e.duration ? minutes(e.duration) : "",
-  ].filter(Boolean).join("・");
+  const details = episodeInfo(e, e.duration ? minutes(e.duration) : "");
   const body = element("span", "episode-body");
   body.append(english("strong", "", e.title), element("span", "muted", details));
   if (state === "started" && e.duration) body.append(progressBar(e));
@@ -113,8 +115,8 @@ function renderList() {
   $("episodes").replaceChildren(...found.slice(0, home.shown).map(episodeRow));
   if (!found.length) {
     $("episodes").append(element("li", "empty", home.episodes.length
-      ? "条件に合う教材がありません。"
-      : "教材がまだありません。PCで教材を作ると、ここに並びます。"));
+      ? "No lessons match."
+      : "No lessons yet. Create one on your PC and it will appear here."));
   }
   $("more").hidden = found.length <= home.shown;
 }
@@ -132,7 +134,7 @@ function renderHome() {
   }
   $("collections").hidden = kinds.length < 2;
   $("collections").replaceChildren(
-    chip("すべて", home.collection === "all", () => setFilter({ collection: "all" })),
+    chip("All", home.collection === "all", () => setFilter({ collection: "all" })),
     ...kinds.map((c) => chip(`${c.name} ${c.count}`, home.collection === c.key,
       () => setFilter({ collection: c.key })))
   );
@@ -165,13 +167,13 @@ async function loadList(refresh = false) {
   const cached = store.cachedList();
   if (!home.episodes.length) {
     if (cached.length) setEpisodes(cached);
-    else showMessage("教材の一覧を読み込んでいます…");
+    else showMessage("Loading lessons…");
   }
   try {
     setEpisodes(await store.list(refresh));
     showMessage("");
   } catch (error) {
     // 電波がないときは前回の一覧のまま使う
-    if (!cached.length || error.reconnect || refresh) showError("教材の一覧を読み込めません", error);
+    if (!cached.length || error.reconnect || refresh) showError("Could not load lessons", error);
   }
 }

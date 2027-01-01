@@ -14,12 +14,12 @@ async function startRecording(limit, onDone) {
   cancelRecording();
   const token = recorder.token;
   if (!navigator.mediaDevices || !window.MediaRecorder) {
-    throw new Error("このブラウザでは録音できません");
+    throw new Error("This browser cannot record audio");
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((error) => {
     throw new Error(error.name === "NotAllowedError"
-      ? "マイクの使用が許可されていません。ブラウザの設定で許可してください"
-      : "マイクを使えません");
+      ? "Microphone access is off. Allow it in your browser settings"
+      : "The microphone is not available");
   });
   const release = () => stream.getTracks().forEach((track) => track.stop());
   if (token !== recorder.token) { // 許可を待つ間に取り消された
@@ -63,22 +63,22 @@ function openShadow(index) {
   setCurrent(index);
   Object.assign(shadow, { index, blob: null });
   showPanel("shadow");
-  renderShadow("お手本を聞いてから、録音して聞き比べます。");
+  renderShadow("Listen to the model, then record yourself and compare.");
 }
 
 function renderShadow(message, recording = false) {
   $("shadow-status").textContent = message;
   const buttons = recording
-    ? [textButton("録音を止める", stopRecording, "recording wide")]
+    ? [textButton("Stop", stopRecording, "recording wide")]
     : [
-      textButton("お手本", playModel),
-      textButton(shadow.blob ? "録り直す" : "録音する", recordShadow, "primary"),
+      textButton("Model", playModel),
+      textButton(shadow.blob ? "Record again" : "Record", recordShadow, "primary"),
     ];
   if (!recording && shadow.blob) {
     buttons.push(
-      textButton("自分の声", () => playBlob(shadow.blob).catch(reportPlayError)),
-      textButton("聞き比べる", compareShadow),
-      textButton("Driveに保存", saveShadow)
+      textButton("My voice", () => playBlob(shadow.blob).catch(reportPlayError)),
+      textButton("Compare", compareShadow),
+      textButton("Save to Drive", saveShadow)
     );
   }
   $("shadow-actions").replaceChildren(...buttons);
@@ -92,10 +92,10 @@ async function recordShadow() {
   try {
     const started = await startRecording(SHADOW_LIMIT, (blob) => {
       shadow.blob = blob;
-      renderShadow("録音できました。");
+      renderShadow("Recorded.");
       compareShadow();
     });
-    if (started) renderShadow("録音中… まねして言ってみよう", true);
+    if (started) renderShadow("Recording… say the sentence", true);
   } catch (error) {
     renderShadow(error.message);
   }
@@ -117,7 +117,7 @@ async function compareShadow() {
 async function saveShadow(event) {
   const button = event.target;
   button.disabled = true;
-  button.textContent = "保存中…";
+  button.textContent = "Saving…";
   try {
     const attempt = await store.saveRecording(shadow.blob, {
       episodeId: state.loaded,
@@ -126,11 +126,12 @@ async function saveShadow(event) {
       seconds: 0,
     });
     talk.attempts.push(attempt);
-    button.textContent = "保存済み";
+    renderAttempts();
+    button.textContent = "Saved";
   } catch (error) {
     button.disabled = false;
-    button.textContent = "Driveに保存";
-    $("shadow-status").textContent = `保存できません: ${error.message}`;
+    button.textContent = "Save to Drive";
+    $("shadow-status").textContent = `Could not save: ${error.message}`;
   }
 }
 
@@ -141,7 +142,7 @@ const talk = {
   episodeId: null, tasks: [], index: 0, phase: "idle", left: 0, timer: null,
   blob: null, url: null, seconds: 0, saved: null, feedback: null, error: "", attempts: [],
 };
-const TASK_NAMES = { opinion: "意見を言う", summary: "要約する", roleplay: "役になって話す" };
+const TASK_NAMES = { opinion: "Opinion", summary: "Summary", roleplay: "Role-play" };
 
 async function openTalk(episodeId, episode) {
   Object.assign(talk, {
@@ -154,7 +155,7 @@ async function openTalk(episodeId, episode) {
     talk.attempts = attempts;
     renderAttempts();
   } catch (error) {
-    if (talk.episodeId === episodeId) renderAttempts(`記録を読み込めません: ${error.message}`);
+    if (talk.episodeId === episodeId) renderAttempts(`Could not load your history: ${error.message}`);
   }
 }
 
@@ -215,12 +216,28 @@ async function recordAnswer() {
   }
 }
 
+/** 保存済みの録音にフィードバックをもらい、記録に書き加える。 */
+async function requestFeedback(blob, attempt) {
+  const task = talk.tasks.find((t) => t.prompt === attempt.prompt);
+  const previous = talk.attempts.findLast(
+    (a) => a.prompt === attempt.prompt && a.feedback && a.at < attempt.at
+  );
+  // WAV にできない端末では、録音したままの形式で送る
+  const audio = await decodeAudio(blob, FEEDBACK_RATE)
+    .then((samples) => encodeWav(samples, FEEDBACK_RATE), () => blob);
+  attempt.feedback = await store.feedback(audio, {
+    recording: attempt.recording,
+    prompt: attempt.prompt,
+    targets: task?.target_phrases || [],
+    previous: previous?.feedback.fixes || null,
+  });
+}
+
 /** 録音を先に保存し、その後でフィードバックをもらう。途中で失敗しても録音は残る。 */
 async function sendAnswer(withFeedback) {
   const { blob, episodeId } = talk;
   const task = talk.tasks[talk.index];
   const current = () => talk.blob === blob; // 送信中に録り直しや移動をしていないか
-  const previous = talk.attempts.findLast((a) => a.prompt === task.prompt && a.feedback);
   talk.error = "";
   setPhase("sending");
   try {
@@ -234,24 +251,18 @@ async function sendAnswer(withFeedback) {
       renderAttempts();
     }
     if (withFeedback) {
-      const wav = encodeWav(await decodeAudio(blob, FEEDBACK_RATE), FEEDBACK_RATE);
-      const feedback = await store.feedback(wav, {
-        recording: talk.saved.recording,
-        prompt: task.prompt,
-        targets: task.target_phrases,
-        previous: previous?.feedback.fixes || null,
-      });
+      const { saved } = talk;
+      await requestFeedback(blob, saved);
       if (!current()) return;
-      talk.saved.feedback = feedback;
-      talk.feedback = feedback;
+      talk.feedback = saved.feedback;
       renderAttempts();
     }
     setPhase("result");
   } catch (error) {
     if (!current()) return;
     talk.error = talk.saved
-      ? `録音は保存しましたが、フィードバックを作れませんでした: ${error.message}`
-      : `保存できません: ${error.message}`;
+      ? `Your recording is saved, but feedback failed: ${error.message}`
+      : `Could not save: ${error.message}`;
     setPhase("review");
   }
 }
@@ -269,31 +280,31 @@ function talkActions() {
   const actions = element("div", "stack");
   const add = (...parts) => actions.append(...parts);
   if (talk.phase === "idle") {
-    add(textButton(`${PREPARE_SECONDS}秒考えてから話す`, prepare, "primary"),
-      textButton("すぐ話す", recordAnswer));
+    add(textButton(`Prepare for ${PREPARE_SECONDS} sec`, prepare, "primary"),
+      textButton("Speak now", recordAnswer));
   } else if (talk.phase === "starting") {
-    add(element("p", "muted", "マイクを準備しています…"));
+    add(element("p", "muted", "Getting the microphone ready…"));
   } else if (talk.phase === "prepare") {
     add(element("p", "timer", clock(talk.left)),
-      element("p", "muted", "言いたいことを1つ決め、理由を2つ考えよう"),
-      textButton("話し始める", recordAnswer, "primary"));
+      element("p", "muted", "Pick one main point and two reasons."),
+      textButton("Start speaking", recordAnswer, "primary"));
   } else if (talk.phase === "record") {
-    add(element("p", "timer live", clock(talk.left)), textButton("話し終わった", stopRecording, "recording"));
+    add(element("p", "timer live", clock(talk.left)), textButton("Finish", stopRecording, "recording"));
   } else if (talk.phase === "review") {
     add(player(talk.url),
-      textButton(talk.saved ? "もう一度フィードバックを頼む" : "保存してフィードバックをもらう",
+      textButton(talk.saved ? "Try feedback again" : "Save and get feedback",
         () => sendAnswer(true), "primary"));
-    if (!talk.saved) add(textButton("保存だけする", () => sendAnswer(false)));
-    add(textButton("録り直す", recordAnswer),
+    if (!talk.saved) add(textButton("Save only", () => sendAnswer(false)));
+    add(textButton("Record again", recordAnswer),
       element("p", "hint",
-        "録音はGoogle Driveの「EnglishTrainer_録音」に保存され、フィードバックのときはGemini APIに送られます。仕事の未公開情報や、ほかの人の声は録音しないでください。"));
+        "Recordings are saved in your Drive folder \"EnglishTrainer_録音\" and sent to the Gemini API for feedback. Do not record confidential work or other people's voices."));
   } else if (talk.phase === "sending") {
-    add(element("p", "muted", "送っています。フィードバックは30秒ほどかかることがあります…"));
+    add(element("p", "muted", "Sending… feedback can take a minute or two when Gemini is busy."));
   } else if (talk.phase === "result") {
     add(player(talk.url));
     if (talk.feedback) add(feedbackView(talk.feedback, talk.tasks[talk.index].target_phrases));
-    else add(element("p", "muted", "録音を保存しました。"));
-    add(textButton("もう一度話す", recordAnswer, "primary"));
+    else add(element("p", "muted", "Recording saved."));
+    add(textButton("Speak again", recordAnswer, "primary"));
   }
   return actions;
 }
@@ -301,7 +312,7 @@ function talkActions() {
 function renderTalk() {
   const task = talk.tasks[talk.index];
   if (!task) {
-    $("talk").replaceChildren(element("p", "empty", "この教材には話す課題がありません。"));
+    $("talk").replaceChildren(element("p", "empty", "This lesson has no speaking task."));
     return;
   }
   const parts = [];
@@ -322,10 +333,10 @@ function renderTalk() {
   const card = element("div", "card");
   card.append(english("p", "question", task.prompt));
   if (task.prompt_ja) card.append(element("p", "muted", task.prompt_ja));
-  card.append(element("p", "muted", `長さの目安: ${task.seconds}秒まで`));
+  card.append(element("p", "muted", `Up to ${task.seconds} sec`));
   if (task.target_phrases.length) {
     const phrases = element("div", "tags");
-    phrases.append(element("span", "muted", "使ってみよう"),
+    phrases.append(element("span", "muted", "Try using"),
       ...task.target_phrases.map((p) => english("span", "tag", p)));
     card.append(phrases);
   }
@@ -340,14 +351,14 @@ function renderTalk() {
 function feedbackView(feedback, targets) {
   const box = element("div", "feedback");
   if (!feedback.transcript.trim()) {
-    box.append(element("p", "", "声を聞き取れませんでした。静かな所で、もう一度試してください。"));
+    box.append(element("p", "", "No speech was detected. Try again in a quiet place."));
     return box;
   }
   const add = (title, ...parts) => box.append(element("h3", "", title), ...parts);
-  add("よかった点", element("p", "", feedback.good_ja));
-  if (feedback.progress_ja) add("前回からの変化", element("p", "", feedback.progress_ja));
+  add("What worked", element("p", "", feedback.good_ja));
+  if (feedback.progress_ja) add("Since last time", element("p", "", feedback.progress_ja));
   if (feedback.fixes.length) {
-    add("直すともっと伝わる", ...feedback.fixes.map((fix) => {
+    add("Improve", ...feedback.fixes.map((fix) => {
       const item = element("div", "fix");
       item.append(english("p", "before", fix.original), english("p", "after", fix.better),
         element("p", "muted", fix.reason_ja),
@@ -357,29 +368,33 @@ function feedbackView(feedback, targets) {
       return item;
     }));
   }
-  add("自然な言い方", english("p", "", feedback.natural),
-    textButton("読み上げを聞く", () => speak(feedback.natural)));
+  add("Natural version", english("p", "", feedback.natural),
+    textButton("Listen", () => speak(feedback.natural)));
   if (targets?.length) {
     const used = new Set(feedback.used_phrases.map(cardId));
-    add("使ってみたい語句", ...targets.map((p) =>
-      element("p", "", `${used.has(cardId(p)) ? "✓ 使えた" : "次に挑戦"}: ${p}`)));
+    add("Target phrases", ...targets.map((p) =>
+      element("p", "", `${used.has(cardId(p)) ? "✓ Used" : "Next time"}: ${p}`)));
   }
-  add("話した内容", english("p", "muted", feedback.transcript));
+  add("What you said", english("p", "muted", feedback.transcript));
   if (feedback.unclear_words.length) {
-    box.append(element("p", "muted", `聞き取りにくかった語: ${feedback.unclear_words.join(", ")}`));
+    box.append(element("p", "muted", `Hard to hear: ${feedback.unclear_words.join(", ")}`));
   }
   return box;
+}
+
+function attemptLabel(attempt) {
+  const date = new Date(attempt.at).toLocaleString("en-US", {
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+  });
+  const kind = attempt.kind === "shadow" ? "Shadowing" : "Speaking";
+  return [date, kind, attempt.feedback && "Feedback"].filter(Boolean).join(" · ");
 }
 
 function renderAttempts(message = "") {
   const items = [...talk.attempts].reverse().map((attempt) => {
     const li = element("li");
     const details = element("details");
-    const date = new Date(attempt.at).toLocaleString("ja-JP", {
-      month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
-    });
-    details.append(element("summary", "",
-      `${date}　${attempt.kind === "shadow" ? "まねる" : "話す"}${attempt.feedback ? "・フィードバックあり" : ""}`));
+    details.append(element("summary", "", attemptLabel(attempt)));
     // 開いたときに初めて中身を作る。録音も、押されるまで取り寄せない
     details.addEventListener("toggle", () => {
       if (details.open && details.children.length === 1) details.append(attemptBody(attempt));
@@ -387,24 +402,45 @@ function renderAttempts(message = "") {
     li.append(details);
     return li;
   });
-  if (!items.length) items.push(element("li", "empty", message || "まだ記録がありません。"));
+  if (!items.length) items.push(element("li", "empty", message || "No recordings yet."));
   $("attempts").replaceChildren(...items);
+}
+
+/** フィードバックのない記録に置くボタン。失敗した録音でも、録り直さずに頼める。 */
+function feedbackButton(attempt) {
+  const error = element("p", "error", "");
+  const button = textButton("Get feedback", async () => {
+    button.disabled = true;
+    button.textContent = "Creating feedback…";
+    error.textContent = "";
+    try {
+      await requestFeedback(await store.getRecording(attempt.recording), attempt);
+      const summary = button.closest("details").querySelector("summary");
+      summary.textContent = attemptLabel(attempt);
+      button.replaceWith(feedbackView(attempt.feedback));
+    } catch (problem) {
+      button.disabled = false;
+      button.textContent = "Get feedback";
+      error.textContent = `Feedback failed: ${problem.message}`;
+    }
+  });
+  return [button, error];
 }
 
 function attemptBody(attempt) {
   const body = element("div", "stack");
-  const load = textButton("録音を聞く", async () => {
+  const load = textButton("Play recording", async () => {
     load.disabled = true;
-    load.textContent = "読み込んでいます…";
+    load.textContent = "Loading…";
     try {
       load.replaceWith(player(URL.createObjectURL(await store.getRecording(attempt.recording))));
     } catch (error) {
       load.disabled = false;
-      load.textContent = `聞けません: ${error.message}`;
+      load.textContent = `Could not play: ${error.message}`;
     }
   });
-  const remove = textButton("この記録を削除", async () => {
-    if (!confirm("録音とフィードバックを削除しますか？録音はDriveのゴミ箱に移ります。")) return;
+  const remove = textButton("Delete", async () => {
+    if (!confirm("Delete this recording and its feedback? The recording moves to the Drive trash.")) return;
     remove.disabled = true;
     try {
       await store.deleteRecording(attempt.recording);
@@ -412,11 +448,12 @@ function attemptBody(attempt) {
       renderAttempts();
     } catch (error) {
       remove.disabled = false;
-      showMessage(`削除できません: ${error.message}`);
+      showMessage(`Could not delete: ${error.message}`);
     }
   });
   body.append(english("p", "muted", attempt.prompt), load);
   if (attempt.feedback) body.append(feedbackView(attempt.feedback));
+  else if (attempt.kind !== "shadow") body.append(...feedbackButton(attempt));
   body.append(remove);
   return body;
 }

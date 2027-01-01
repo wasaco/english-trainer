@@ -38,7 +38,7 @@ function renderSentence(sentence, hasJa) {
   row.dataset.index = sentence.index;
   const play = textButton(PLAY_ICON, null, "row-play");
   play.disabled = !state.timed;
-  play.setAttribute("aria-label", "この文だけ再生");
+  play.setAttribute("aria-label", "Play this sentence");
 
   const body = element("div", "sentence-body");
   const text = english("p", "en");
@@ -48,10 +48,10 @@ function renderSentence(sentence, hasJa) {
   }
   body.append(text);
   if (hasJa) body.append(element("p", "ja", sentence.ja));
-  body.append(textButton("まねる", null, "shadow-open"));
+  body.append(textButton("Shadow", null, "shadow-open"));
 
-  const toggle = textButton("訳", null, "ja-toggle");
-  toggle.setAttribute("aria-label", "この文の日本語訳");
+  const toggle = textButton("JA", null, "ja-toggle");
+  toggle.setAttribute("aria-label", "Japanese translation");
   row.append(play, body, toggle);
   sentence.el = row;
   return row;
@@ -59,7 +59,7 @@ function renderSentence(sentence, hasJa) {
 
 function renderScript(episode) {
   const roles = Object.fromEntries(
-    episode.speakers.map((s) => [s.id, [s.name, s.role].filter(Boolean).join("・")])
+    episode.speakers.map((s) => [s.id, [s.name, s.role].filter(Boolean).join(" · ")])
   );
   const sections = new Map(episode.sections.map((s) => [s.sentence, s]));
   const blocks = [];
@@ -73,7 +73,7 @@ function renderScript(episode) {
     for (const sentence of line.sentences) {
       const section = sections.get(sentence.id);
       if (section) {
-        const heading = element("h2", "section", section.title_ja || section.title);
+        const heading = element("h2", "section", section.title || section.title_ja);
         heading.id = `section-${sentence.id}`;
         turn.append(heading);
       }
@@ -85,7 +85,7 @@ function renderScript(episode) {
   $("script").replaceChildren(...blocks);
   $("sections").hidden = !episode.sections.length;
   $("sections").replaceChildren(...episode.sections.map((s) =>
-    textButton(s.title_ja || s.title, () =>
+    textButton(s.title || s.title_ja,() =>
       $(`section-${s.sentence}`).scrollIntoView({ behavior: "smooth", block: "start" }))));
 }
 
@@ -95,7 +95,7 @@ function renderGlossary(episode, ranges) {
     const head = element("div", "phrase-head");
     if (ranges[i]) {
       const play = textButton(PLAY_ICON, () => preview(ranges[i], state.rate), "row-play");
-      play.setAttribute("aria-label", `${item.surface} を聞く`);
+      play.setAttribute("aria-label", `Listen to ${item.surface}`);
       head.append(play);
     }
     const sentence = episode.sentences.find((s) => s.words.some((w) => w.note === item));
@@ -106,7 +106,7 @@ function renderGlossary(episode, ranges) {
     return li;
   }));
   if (!episode.glossary.length) {
-    $("tab-glossary").append(element("li", "empty", "この教材には語句の一覧がありません。"));
+    $("tab-glossary").append(element("li", "empty", "This lesson has no phrase list."));
   }
 }
 
@@ -133,11 +133,11 @@ async function openEpisode(id) {
   state.wanted = id;
   if (state.loaded === id) return;
   unloadEpisode();
-  showMessage("教材を読み込んでいます…");
+  showMessage("Loading lesson…");
   try {
     if (!home.episodes.some((e) => e.id === id)) await loadList();
     const entry = home.episodes.find((e) => e.id === id);
-    if (!entry) throw new Error("一覧に見つかりません。設定の「教材の一覧を更新」を押してください");
+    if (!entry) throw new Error("Not in the list. Tap \"Refresh lesson list\" in Settings");
     // 音声は丸ごと読み込む。位置の移動が確実で、通信も1回で済む
     const { episode: raw, blob } = await store.episode(entry);
     if (state.wanted !== id) return; // 読み込み中に別の画面へ移った
@@ -146,17 +146,16 @@ async function openEpisode(id) {
     audio.src = state.audioUrl;
     showDuration(episode.duration);
     renderEpisode(episode);
-    $("source").textContent = [collectionName(entry), entry.topic, entry.level]
-      .filter(Boolean).join("・");
+    $("source").textContent = episodeInfo(entry);
     state.loaded = id;
     resumePosition(id);
     openTalk(id, episode);
     showPlayTab("script");
     updatePlayer();
-    showMessage(episode.timed ? "" : "この教材には文と単語の時刻がないため、1文ずつの再生は使えません。");
+    showMessage(episode.timed ? "" : "This lesson has no timing data, so sentences cannot be played one by one.");
     clip.samples = prepareSamples(episode, blob);
   } catch (error) {
-    if (state.wanted === id) showError("教材を読み込めません", error);
+    if (state.wanted === id) showError("Could not load this lesson", error);
   }
 }
 
@@ -219,7 +218,7 @@ function clearPending() {
 }
 
 function reportPlayError(error) {
-  if (error.name !== "AbortError") showMessage(`再生できません: ${error.message}`);
+  if (error.name !== "AbortError") showMessage(`Could not play:${error.message}`);
 }
 
 const isActive = () => !audio.paused || state.gapTimer !== null;
@@ -255,7 +254,7 @@ function stopAtEnd(index) {
     if (state.repeat !== "off") {
       const { s, e } = state.sentences[index];
       const gap = state.repeat === "gap";
-      if (gap) $("status").textContent = "まねして言ってみよう";
+      if (gap) $("status").textContent = "Your turn";
       state.gapTimer = setTimeout(() => playSentence(index, state.single),
         gap ? ((e - s) / state.rate) * 1200 + 500 : 400);
     }
@@ -411,7 +410,7 @@ function updatePlayer() {
   if (shown.row) shown.row.querySelector(".row-play").textContent = PLAY_ICON;
   if (row) row.querySelector(".row-play").textContent = PAUSE_ICON;
   $("play").textContent = active ? PAUSE_ICON : PLAY_ICON;
-  $("play").setAttribute("aria-label", active ? "一時停止" : "続けて再生");
+  $("play").setAttribute("aria-label", active ? "Pause" : "Play from here");
   Object.assign(shown, { row, active });
 }
 
@@ -487,8 +486,8 @@ $("script").addEventListener("click", (event) => {
 
 // ---------- 表示と再生の設定(この端末の中だけに保存) ----------
 
-const MODE_NAMES = { hide: "字幕なし", en: "英語", ja: "英語＋訳" };
-const REPEAT_NAMES = { off: "くり返さない", one: "1文をくり返す", gap: "まねる間あり" };
+const MODE_NAMES = { hide: "No text", en: "English", ja: "EN + JA" };
+const REPEAT_NAMES = { off: "Repeat off", one: "Repeat on", gap: "Repeat + pause" };
 const option = (name) => document.querySelector(`#option-panel [data-option="${name}"]`);
 const optionButton = (name) => document.querySelector(`#options [data-open="${name}"]`);
 
@@ -506,8 +505,8 @@ function setMode(mode) {
 function setRate(rate) {
   state.rate = clamp(Math.round(rate * 20) / 20, 0.5, 1.5);
   $("rate").value = state.rate;
-  $("rate-text").textContent = `${state.rate.toFixed(2)}倍`;
-  optionButton("rate").textContent = `速さ ${state.rate.toFixed(2)}`;
+  $("rate-text").textContent = `${state.rate.toFixed(2)}×`;
+  optionButton("rate").textContent = `${state.rate.toFixed(2)}×`;
   localStorage.setItem("rate", state.rate);
   audio.playbackRate = state.rate;
 }

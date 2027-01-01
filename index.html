@@ -10,25 +10,26 @@
   <meta name="apple-mobile-web-app-title" content="English">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
+<!-- 画面の言葉は英語。訳や解説は日本語なので、漢字の字形が崩れないよう lang は ja のままにする -->
 <body>
   <p id="message" role="status"></p>
 
   <main id="screen-home" class="screen" hidden>
-    <h1>ホーム</h1>
+    <h1>Home</h1>
     <div id="home-top"></div>
-    <h2>教材</h2>
-    <input id="search" type="search" placeholder="題名やテーマで探す" aria-label="教材を探す" hidden>
-    <div id="collections" class="chips" role="group" aria-label="種類"></div>
-    <div id="states" class="chips small" role="group" aria-label="聞いた状態"></div>
+    <h2>Lessons</h2>
+    <input id="search" type="search" placeholder="Search by title or topic" aria-label="Search lessons" hidden>
+    <div id="collections" class="chips" role="group" aria-label="Source"></div>
+    <div id="states" class="chips small" role="group" aria-label="Status"></div>
     <ul id="episodes" class="rows"></ul>
-    <button id="more" type="button" class="wide" hidden>もっと見る</button>
+    <button id="more" type="button" class="wide" hidden>Show more</button>
   </main>
 
   <main id="screen-play" class="screen" hidden>
     <header class="bar">
-      <button id="play-back" type="button" class="icon" aria-label="ホームに戻る">
+      <button id="play-back" type="button" class="icon" aria-label="Back to Home">
         <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
       <div class="bar-title">
@@ -36,36 +37,36 @@
         <p id="source" class="muted"></p>
       </div>
     </header>
-    <div id="play-tabs" class="tabs" role="group" aria-label="表示">
-      <button type="button" data-tab="script">本文</button>
-      <button type="button" data-tab="glossary">語句</button>
-      <button type="button" data-tab="speak">話す</button>
+    <div id="play-tabs" class="tabs" role="group" aria-label="View">
+      <button type="button" data-tab="script">Script</button>
+      <button type="button" data-tab="glossary">Phrases</button>
+      <button type="button" data-tab="speak">Speak</button>
     </div>
     <section id="tab-script">
       <p id="summary" class="muted"></p>
-      <nav id="sections" class="chips small" aria-label="章"></nav>
+      <nav id="sections" class="chips small" aria-label="Sections"></nav>
       <div id="script"></div>
     </section>
     <ul id="tab-glossary" class="rows" hidden></ul>
     <section id="tab-speak" hidden>
       <div id="talk"></div>
-      <h2>これまでの記録</h2>
+      <h2>History</h2>
       <ul id="attempts" class="rows"></ul>
     </section>
   </main>
 
   <main id="screen-vocab" class="screen" hidden>
-    <h1>単語帳</h1>
+    <h1>Words</h1>
     <div id="vocab-top" class="card"></div>
     <p id="vocab-status" class="hint" role="status"></p>
-    <h2 id="cards-title">登録した語句</h2>
-    <input id="card-search" type="search" placeholder="英語や意味で探す" aria-label="語句を探す" hidden>
+    <h2 id="cards-title">Saved words</h2>
+    <input id="card-search" type="search" placeholder="Search in English or Japanese" aria-label="Search words" hidden>
     <ul id="cards" class="rows"></ul>
   </main>
 
   <main id="screen-review" class="screen" hidden>
     <header class="bar">
-      <button id="review-close" type="button" class="icon" aria-label="復習を終わる">
+      <button id="review-close" type="button" class="icon" aria-label="Close review">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
       <div class="bar-title"><h1 id="review-title"></h1></div>
@@ -74,84 +75,84 @@
   </main>
 
   <main id="screen-settings" class="screen" hidden>
-    <h1>設定</h1>
-    <h2>次に作る教材</h2>
+    <h1>Settings</h1>
+    <h2>Next lessons</h2>
     <p id="settings-loading" class="muted"></p>
     <form id="settings-form" hidden>
-      <label>難しさ
+      <label>Level
         <select id="set-level">
-          <option value="A2">A2 やさしい</option>
-          <option value="B1">B1 少しやさしい</option>
-          <option value="B2">B2 標準</option>
-          <option value="C1">C1 難しい</option>
-          <option value="C2">C2 とても難しい</option>
+          <option value="A2">A2 Elementary</option>
+          <option value="B1">B1 Intermediate</option>
+          <option value="B2">B2 Upper intermediate</option>
+          <option value="C1">C1 Advanced</option>
+          <option value="C2">C2 Proficient</option>
         </select>
       </label>
-      <label>長さ（分）
+      <label>Length (minutes)
         <input id="set-minutes" type="number" min="1" max="5" step="0.5" required>
       </label>
       <fieldset>
-        <legend>テーマと出番の比率（0で休み）</legend>
+        <legend>Topics and weights (0 = off)</legend>
         <div id="set-topics"></div>
-        <button id="add-topic" type="button">テーマを追加</button>
+        <button id="add-topic" type="button">Add topic</button>
       </fieldset>
-      <label>要望
+      <label>Requests
         <textarea id="set-note" rows="2"></textarea>
       </label>
-      <label>避けたい話題（1行に1つ）
+      <label>Topics to avoid (one per line)
         <textarea id="set-avoid" rows="2"></textarea>
       </label>
-      <p class="hint">内容はGemini APIに送られます。未発表の企画や実験データは書かないでください。</p>
+      <p class="hint">This is sent to the Gemini API. Do not enter unreleased plans or experiment data.</p>
       <p id="settings-error" class="error" role="alert"></p>
-      <button type="submit" class="primary wide">保存</button>
+      <button type="submit" class="primary wide">Save</button>
     </form>
-    <h2>データ</h2>
+    <h2>Data</h2>
     <div class="stack">
-      <button id="refresh-list" type="button">教材の一覧を更新</button>
-      <button id="reconnect" type="button">Google Driveの接続を変える</button>
+      <button id="refresh-list" type="button">Refresh lesson list</button>
+      <button id="reconnect" type="button">Change Google Drive connection</button>
     </div>
-    <p class="hint">Driveに直接ファイルを置いたり消したりしたときは、一覧を更新してください。</p>
-    <p class="hint">画面の版: 4</p>
+    <p class="hint">Refresh the list after adding or removing files directly in Drive.</p>
+    <p class="hint">App version: 5</p>
   </main>
 
   <footer id="player" hidden>
     <div id="panel-controls">
       <div id="option-panel" hidden>
-        <div data-option="mode" class="segmented" role="group" aria-label="字幕">
-          <button type="button" data-value="hide">字幕なし</button>
-          <button type="button" data-value="en">英語</button>
-          <button type="button" data-value="ja">英語＋訳</button>
+        <div data-option="mode" class="segmented" role="group" aria-label="Text">
+          <button type="button" data-value="hide">No text</button>
+          <button type="button" data-value="en">English</button>
+          <button type="button" data-value="ja">EN + JA</button>
         </div>
         <label data-option="rate" class="range">
-          <input id="rate" type="range" min="0.5" max="1.5" step="0.05" aria-label="速さ">
+          <input id="rate" type="range" min="0.5" max="1.5" step="0.05" aria-label="Speed">
           <output id="rate-text"></output>
         </label>
-        <div data-option="repeat" class="segmented" role="group" aria-label="くり返し">
-          <button type="button" data-value="off">しない</button>
-          <button type="button" data-value="one">1文</button>
-          <button type="button" data-value="gap">まねる間あり</button>
+        <div data-option="repeat" class="segmented" role="group" aria-label="Repeat">
+          <button type="button" data-value="off">Off</button>
+          <button type="button" data-value="one">Sentence</button>
+          <button type="button" data-value="gap">With pause</button>
         </div>
-        <div data-option="size" class="segmented sizes" role="group" aria-label="文字サイズ">
-          <button type="button" data-value="0" aria-label="小">あ</button>
-          <button type="button" data-value="1" aria-label="標準">あ</button>
-          <button type="button" data-value="2" aria-label="大">あ</button>
-          <button type="button" data-value="3" aria-label="特大">あ</button>
-          <button type="button" data-value="4" aria-label="最大">あ</button>
+        <div data-option="size" class="segmented sizes" role="group" aria-label="Text size">
+          <button type="button" data-value="0" aria-label="Small">A</button>
+          <button type="button" data-value="1" aria-label="Medium">A</button>
+          <button type="button" data-value="2" aria-label="Large">A</button>
+          <button type="button" data-value="3" aria-label="Extra large">A</button>
+          <button type="button" data-value="4" aria-label="Largest">A</button>
         </div>
       </div>
       <div class="seek">
         <span id="now">0:00</span>
-        <input id="seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="再生位置">
+        <input id="seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="Position">
         <span id="total">0:00</span>
       </div>
       <div class="transport">
-        <button id="prev" type="button" class="icon" aria-label="前の文">
+        <button id="prev" type="button" class="icon" aria-label="Previous sentence">
           <svg viewBox="0 0 24 24"><path d="M7 5v14M19 5l-9 7 9 7z"/></svg>
         </button>
-        <button id="back" type="button" class="skip">−3秒</button>
-        <button id="play" type="button" class="primary round" aria-label="続けて再生"></button>
-        <button id="forward" type="button" class="skip">＋3秒</button>
-        <button id="next" type="button" class="icon" aria-label="次の文">
+        <button id="back" type="button" class="skip" aria-label="Back 3 seconds">−3 s</button>
+        <button id="play" type="button" class="primary round" aria-label="Play from here"></button>
+        <button id="forward" type="button" class="skip" aria-label="Forward 3 seconds">+3 s</button>
+        <button id="next" type="button" class="icon" aria-label="Next sentence">
           <svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l9 7-9 7z"/></svg>
         </button>
       </div>
@@ -160,32 +161,32 @@
         <button type="button" data-open="mode"></button>
         <button type="button" data-open="rate"></button>
         <button type="button" data-open="repeat"></button>
-        <button type="button" data-open="size">文字 Aa</button>
+        <button type="button" data-open="size" aria-label="Text size">Aa</button>
       </div>
     </div>
 
     <div id="panel-word" hidden>
       <div class="panel-head">
         <strong id="word-text" lang="en"></strong>
-        <button type="button" class="icon panel-close" aria-label="閉じる">
+        <button type="button" class="icon panel-close" aria-label="Close">
           <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
       <p id="word-note"></p>
       <div class="actions">
-        <button id="word-play" type="button">もう一度</button>
-        <button id="word-slow" type="button">ゆっくり</button>
-        <button id="word-phrase" type="button">語句を聞く</button>
-        <button id="word-sentence" type="button">この文</button>
-        <button id="word-explain" type="button">意味を見る</button>
-        <button id="word-add" type="button" class="primary">単語帳に追加</button>
+        <button id="word-play" type="button">Replay</button>
+        <button id="word-slow" type="button">Slow</button>
+        <button id="word-phrase" type="button">Phrase</button>
+        <button id="word-sentence" type="button">Sentence</button>
+        <button id="word-explain" type="button">Meaning</button>
+        <button id="word-add" type="button" class="primary">Add to words</button>
       </div>
     </div>
 
     <div id="panel-shadow" hidden>
       <div class="panel-head">
-        <strong>この文をまねる</strong>
-        <button type="button" class="icon panel-close" aria-label="閉じる">
+        <strong>Shadowing</strong>
+        <button type="button" class="icon panel-close" aria-label="Close">
           <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
@@ -194,42 +195,42 @@
     </div>
   </footer>
 
-  <nav id="menu" aria-label="メニュー">
+  <nav id="menu" aria-label="Menu">
     <a href="#/" data-screen="home">
-      <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>ホーム
+      <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home
     </a>
     <a href="#/vocab" data-screen="vocab">
-      <svg viewBox="0 0 24 24"><path d="M8 7h12v13H8zM5 16V4h11"/></svg><span id="menu-vocab">単語帳</span>
+      <svg viewBox="0 0 24 24"><path d="M8 7h12v13H8zM5 16V4h11"/></svg><span id="menu-vocab">Words</span>
     </a>
     <a href="#/settings" data-screen="settings">
-      <svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>設定
+      <svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>Settings
     </a>
   </nav>
 
   <dialog id="connect">
     <form id="connect-form">
-      <h2>Google Driveにつなぐ</h2>
-      <p>GASのURLと合言葉を、両方まとめて貼り付けてください。順番は問いません。</p>
-      <label>接続情報
+      <h2>Connect to Google Drive</h2>
+      <p>Paste the GAS URL and the passphrase together, in any order.</p>
+      <label>Connection
         <textarea id="connect-text" rows="5" required autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       </label>
-      <p class="hint">この端末のブラウザの中だけに保存します。</p>
+      <p class="hint">Stored only in this browser.</p>
       <p id="connect-error" class="error" role="alert"></p>
       <div class="dialog-actions">
-        <button id="connect-cancel" type="button">やめる</button>
-        <button id="connect-save" type="submit" class="primary">つなぐ</button>
+        <button id="connect-cancel" type="button">Cancel</button>
+        <button id="connect-save" type="submit" class="primary">Connect</button>
       </div>
     </form>
   </dialog>
 
-  <!-- 画面を直したら、?v= と「画面の版」と sw.js の VERSION を同じ番号に上げる。古いファイルとの混在を防ぐため -->
-  <script src="episode.js?v=4"></script>
-  <script src="store.js?v=4"></script>
-  <script src="clip.js?v=4"></script>
-  <script src="home.js?v=4"></script>
-  <script src="vocab.js?v=4"></script>
-  <script src="player.js?v=4"></script>
-  <script src="speak.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <!-- 画面を直したら、?v= と「App version」と sw.js の VERSION を同じ番号に上げる。古いファイルとの混在を防ぐため -->
+  <script src="episode.js?v=5"></script>
+  <script src="store.js?v=5"></script>
+  <script src="clip.js?v=5"></script>
+  <script src="home.js?v=5"></script>
+  <script src="vocab.js?v=5"></script>
+  <script src="player.js?v=5"></script>
+  <script src="speak.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

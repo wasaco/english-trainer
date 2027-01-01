@@ -7,10 +7,10 @@ const W = [0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.
   0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621];
 const MAX_INTERVAL = 365;
 const GRADES = [
-  { grade: 1, label: "忘れた" },
-  { grade: 2, label: "あいまい" },
-  { grade: 3, label: "言えた" },
-  { grade: 4, label: "簡単" },
+  { grade: 1, label: "Forgot" },
+  { grade: 2, label: "Hard" },
+  { grade: 3, label: "Good" },
+  { grade: 4, label: "Easy" },
 ];
 
 const DAY_MS = 86400000;
@@ -104,7 +104,92 @@ function addCard(item, sentence, target) {
     episode: state.loaded,
     srs: { due: today() },
   });
-  syncVocab();
+  syncVocab().then(fillExamples);
+}
+
+// ---------- 例文・類語・反対語 ----------
+
+const EXAMPLE_BATCH = 5; // 1回の呼び出しで作る語数。まとめるほど指示文の分が安くなる
+const filling = { busy: false, error: "", tried: new Set() };
+
+/** 例文がまだない語句に、例文・類語・反対語を作る。1語につき1回だけで、結果はカードに残す。 */
+async function fillExamples() {
+  if (filling.busy || LOCAL || !savedConnection()) return;
+  filling.busy = true;
+  filling.error = "";
+  let made = false;
+  try {
+    for (;;) {
+      const batch = activeCards()
+        .filter((c) => !c.examples && !filling.tried.has(c.id))
+        .sort((a, b) => a.srs.due.localeCompare(b.srs.due)) // すぐ復習する語句から
+        .slice(0, EXAMPLE_BATCH);
+      if (!batch.length) break;
+      const items = await store.examples(batch.map(({ phrase, meaning_ja, sentence }) =>
+        ({ phrase, meaning_ja, sentence })));
+      batch.forEach(({ id }, number) => {
+        filling.tried.add(id); // 返ってこなかった語句を、何度も頼み続けない
+        const item = items.find((x) => x.number === number);
+        const card = vocab.cards[id]; // 待つ間に復習や削除をしているかもしれない
+        if (!item?.examples.length || card.deleted) return;
+        const { examples, synonyms, antonyms } = item;
+        putCard({ ...card, examples, synonyms, antonyms });
+        made = true;
+      });
+      refreshExamples();
+    }
+  } catch (error) {
+    filling.error = error.message;
+  } finally {
+    filling.busy = false;
+  }
+  refreshExamples();
+  if (made) syncVocab();
+}
+
+function refreshExamples() {
+  if (!$("screen-vocab").hidden) renderCards();
+  if (!$("screen-review").hidden && review.open) renderReview();
+}
+
+/** 例文・類語・反対語・元の文。単語帳の一覧と復習の答えで使う。 */
+function cardDetails(card) {
+  const box = element("div", "card-details");
+  if (card.usage_ja) box.append(element("p", "muted", card.usage_ja));
+  const examples = card.examples || (card.example ? [{ en: card.example, ja: "" }] : []);
+  if (examples.length) {
+    box.append(element("h3", "", "Examples"));
+    for (const { en, ja } of examples) {
+      const row = element("div", "example");
+      const play = textButton("▶", () => speak(en), "row-play");
+      play.setAttribute("aria-label", "Listen to this example");
+      const text = element("div");
+      text.append(english("p", "", en));
+      if (ja) text.append(element("p", "muted", ja));
+      row.append(play, text);
+      box.append(row);
+    }
+  }
+  if (!card.examples) {
+    if (filling.busy) box.append(element("p", "hint", "Creating more examples…"));
+    else if (filling.error) {
+      box.append(element("p", "hint", `Could not create more examples: ${filling.error}`));
+    }
+  }
+  if (card.synonyms?.length) {
+    box.append(element("h3", "", "Synonyms"), ...card.synonyms.map(({ phrase, nuance_ja }) => {
+      const p = element("p");
+      p.append(english("strong", "", phrase), element("span", "muted", `　${nuance_ja}`));
+      return p;
+    }));
+  }
+  if (card.antonyms?.length) {
+    box.append(element("h3", "", "Antonyms"), english("p", "", card.antonyms.join(", ")));
+  }
+  if (card.sentence) {
+    box.append(element("h3", "", "From the lesson"), english("p", "muted", card.sentence));
+  }
+  return box;
 }
 
 async function syncVocab() {
@@ -140,11 +225,11 @@ async function syncVocab() {
 function showWordNote() {
   if (!state.selected) return;
   const { note, phraseRange } = state.selected.word;
-  $("word-note").textContent = note ? `${note.phrase}：${note.meaning_ja}｜${note.usage_ja}` : "";
+  $("word-note").textContent = note ? `${note.phrase}: ${note.meaning_ja}｜${note.usage_ja}` : "";
   $("word-phrase").hidden = !phraseRange;
   $("word-explain").hidden = Boolean(note);
   const saved = note && isSaved(note.phrase);
-  $("word-add").textContent = saved ? "登録済み" : "単語帳に追加";
+  $("word-add").textContent = saved ? "Saved" : "Add to words";
   $("word-add").disabled = Boolean(saved);
 }
 
@@ -155,7 +240,7 @@ async function explainSelected() {
   const sentence = state.sentences[sentenceIndex];
   $("word-explain").disabled = true;
   $("word-add").disabled = true;
-  $("word-note").textContent = "解説を作っています…";
+  $("word-note").textContent = "Looking it up…";
   try {
     const item = await store.explain(bareWord(word.w), sentenceText(sentence));
     linkPhrase(item, [sentence.words]);
@@ -165,7 +250,7 @@ async function explainSelected() {
   } catch (error) {
     if (state.selected?.word === word) {
       showWordNote();
-      $("word-note").textContent = `解説を作れません: ${error.message}`;
+      $("word-note").textContent = `Could not look it up: ${error.message}`;
     }
     return null;
   } finally {
@@ -196,7 +281,7 @@ function addCardButton(item, sentence, target) {
 
 function markAddButton(button) {
   const saved = isSaved(button.dataset.phrase);
-  button.textContent = saved ? "登録済み" : "＋ 単語帳";
+  button.textContent = saved ? "Saved" : "+ Save";
   button.disabled = saved;
 }
 
@@ -209,7 +294,7 @@ function refreshAddButtons() {
 
 function updateDueCount() {
   const count = dueCards().length;
-  $("menu-vocab").textContent = count ? `単語帳 ${count}` : "単語帳";
+  $("menu-vocab").textContent = count ? `Words ${count}` : "Words";
 }
 
 function speak(text) {
@@ -221,38 +306,41 @@ function speak(text) {
 }
 
 const intervalLabel = (days) =>
-  days <= 0 ? "今日" : days === 1 ? "明日"
-    : days < 30 ? `${days}日後` : `約${Math.round(days / 30)}か月後`;
+  days <= 0 ? "today" : days === 1 ? "tomorrow"
+    : days < 30 ? `in ${days} days` : `in ${Math.round(days / 30)} mo`;
 
 function cardStatus(card) {
-  if (!card.srs.last) return "新しい";
-  const days = daysBetween(today(), card.srs.due);
-  return days <= 0 ? "今日復習" : `次は${intervalLabel(days)}`;
+  if (!card.srs.last) return "New";
+  return `Review ${intervalLabel(daysBetween(today(), card.srs.due))}`;
 }
+
+const wordCount = (n) => `${n} ${n === 1 ? "word" : "words"}`;
 
 function renderVocab() {
   const total = activeCards().length;
   const due = dueCards().length;
   const top = [
-    element("strong", "number", total && !due ? "今日の復習は終わりです" : `今日の復習 ${due}語`),
+    element("strong", "number", total && !due ? "All done for today" : `${wordCount(due)} to review`),
   ];
   if (!total) {
     top.push(element("p", "muted",
-      "教材の文を再生してから単語をタップし、「単語帳に追加」を押すと登録できます。"));
+      "Play a sentence in a lesson, tap a word, then choose \"Add to words\"."));
   }
-  if (due) top.push(textButton("復習を始める", () => { location.hash = "#/review"; }, "primary wide"));
+  if (due) top.push(textButton("Start review", () => { location.hash = "#/review"; }, "primary wide"));
   if (total) {
-    top.push(textButton("自由に練習する", () => { location.hash = "#/practice"; }, "wide"),
-      element("p", "hint", "自由練習では全部の語句を試せます。次の復習日は変わりません。"));
+    top.push(textButton("Free practice", () => { location.hash = "#/practice"; }, "wide"),
+      element("p", "hint", "Free practice covers all words and does not change review dates."));
   }
   $("vocab-top").replaceChildren(...top);
   $("vocab-status").textContent = vocab.error
-    ? `Driveに未保存の変更が${vocab.dirty.size}件あります。次に開いたときに送り直します（${vocab.error}）`
+    ? `${vocab.dirty.size} changes not saved to Drive yet. Will retry next time (${vocab.error})`
     : "";
-  $("cards-title").textContent = `登録した語句 ${total}`;
+  $("cards-title").textContent = `Saved words ${total}`;
   $("card-search").hidden = total < SEARCH_FROM;
   renderCards();
 }
+
+const openCards = new Set(); // 一覧で開いている語句。描き直しても開いたままにする
 
 function renderCards() {
   const query = $("card-search").value.trim().toLowerCase();
@@ -264,15 +352,27 @@ function renderCards() {
     const head = element("div", "phrase-head");
     head.append(
       english("strong", "", card.phrase),
-      textButton("発音", () => speak(card.phrase)),
-      textButton("削除", () => {
-        if (!confirm(`「${card.phrase}」を単語帳から削除しますか？`)) return;
+      textButton("Listen", () => speak(card.phrase)),
+      textButton("Delete", () => {
+        if (!confirm(`Delete "${card.phrase}" from your words?`)) return;
         putCard({ ...vocab.cards[card.id], deleted: true });
         renderVocab();
         refreshAddButtons();
       })
     );
-    li.append(head, element("p", "", card.meaning_ja), element("p", "muted", cardStatus(card)));
+    const details = element("details");
+    details.open = openCards.has(card.id);
+    details.append(element("summary", "muted", `${cardStatus(card)} · Details`));
+    if (details.open) details.append(cardDetails(card));
+    // 語句が増えても軽いよう、開いたときに初めて中身を作る
+    details.addEventListener("toggle", () => {
+      if (!details.open) openCards.delete(card.id);
+      else {
+        openCards.add(card.id);
+        if (details.children.length === 1) details.append(cardDetails(vocab.cards[card.id]));
+      }
+    });
+    li.append(head, element("p", "", card.meaning_ja), details);
     return li;
   }));
 }
@@ -282,18 +382,9 @@ function renderCards() {
 // practice が true のときは自由練習で、復習日を変えない
 const review = { queue: [], open: false, practice: false, total: 0 };
 
-/** 元の文の答えの部分を空欄にする。見つからなければ null。 */
-function blankSentence(card) {
-  for (const answer of [card.target, card.phrase]) {
-    if (!answer) continue;
-    const pattern = answer.trim().split(/\s+/)
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-      .join("[^A-Za-z0-9]+");
-    const found = new RegExp(`(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])`, "i");
-    if (found.test(card.sentence)) return card.sentence.replace(found, "＿＿＿＿");
-  }
-  return null;
-}
+/** 頭文字だけのヒント。例: get back on track → g__ b___ o_ t____ */
+const hintOf = (phrase) => phrase.replace(/[A-Za-z0-9][A-Za-z0-9'’]*/g,
+  (word) => word[0] + "_".repeat(word.length - 1));
 
 function shuffle(list) {
   for (let i = list.length - 1; i > 0; i--) {
@@ -314,37 +405,34 @@ function startReview(practice) {
 function renderReview() {
   const box = $("review");
   const card = vocab.cards[review.queue[0]];
-  const name = review.practice ? "自由練習" : "今日の復習";
+  const name = review.practice ? "Free practice" : "Review";
   if (!card) {
     $("review-title").textContent = name;
     const next = activeCards().map((c) => c.srs.due).filter((d) => d > today()).sort()[0];
-    const text = !review.total ? "今は復習する語句がありません。"
-      : review.practice ? "全部の語句を練習しました。"
-        : `今日の復習は終わりです。${next ? `次は${intervalLabel(daysBetween(today(), next))}です。` : ""}`;
+    const text = !review.total ? "Nothing to review right now."
+      : review.practice ? "You practiced all your words."
+        : `All done for today.${next ? ` Next review ${intervalLabel(daysBetween(today(), next))}.` : ""}`;
     box.replaceChildren(element("p", "empty", text),
-      textButton("単語帳に戻る", () => location.replace("#/vocab"), "primary wide"));
+      textButton("Back to words", () => location.replace("#/vocab"), "primary wide"));
     return;
   }
-  $("review-title").textContent = `${name}　残り${review.queue.length}`;
+  $("review-title").textContent = `${name} · ${review.queue.length} left`;
   const parts = [
-    element("p", "muted", "英語で言ってみよう"),
+    element("p", "muted", "Say it in English"),
     element("p", "question", card.meaning_ja),
   ];
-  const blank = blankSentence(card);
   if (!review.open) {
-    if (blank) parts.push(english("p", "", blank));
-    parts.push(textButton("答えを見る", () => {
+    const hint = textButton("Hint", () => hint.replaceWith(english("p", "hint-text", hintOf(card.phrase))));
+    parts.push(hint, textButton("Show answer", () => {
       review.open = true;
       renderReview();
     }, "primary wide"));
   } else {
     const head = element("div", "phrase-head");
     head.append(english("strong", "answer", card.phrase),
-      textButton("発音", () => speak(card.phrase)));
-    parts.push(head);
-    if (card.sentence) parts.push(english("p", "", card.sentence));
-    parts.push(element("p", "muted", card.usage_ja), english("p", "muted", card.example));
-    parts.push(review.practice ? practiceButtons() : gradeButtons(card));
+      textButton("Listen", () => speak(card.phrase)));
+    // 例文が長くても、評価のボタンはすぐ押せる位置に置く
+    parts.push(head, review.practice ? practiceButtons() : gradeButtons(card), cardDetails(card));
   }
   box.replaceChildren(...parts);
 }
@@ -353,7 +441,7 @@ function gradeButtons(card) {
   const grades = element("div", "grades");
   for (const { grade, label } of GRADES) {
     const button = textButton(label, () => {
-      putCard({ ...card, srs: schedule(card.srs, grade) });
+      putCard({ ...vocab.cards[card.id], srs: schedule(card.srs, grade) });
       nextCard(grade === 1); // 忘れた語は、今日のうちにもう一度
     });
     const { due } = schedule(card.srs, grade);
@@ -365,8 +453,8 @@ function gradeButtons(card) {
 
 function practiceButtons() {
   const buttons = element("div", "actions");
-  buttons.append(textButton("もう一度出す", () => nextCard(true)),
-    textButton("次へ", () => nextCard(false), "primary"));
+  buttons.append(textButton("Show again", () => nextCard(true)),
+    textButton("Next", () => nextCard(false), "primary"));
   return buttons;
 }
 
