@@ -6,7 +6,7 @@ audio.preload = "auto";
 
 const state = {
   episodes: [],      // 教材の一覧(新しい順)
-  loaded: null,      // 表示中の教材の日付
+  loaded: null,      // 表示中の教材のID
   duration: 0,
   sentences: [],    // {s, e, words: [{w, s, e, el, note}], el}
   timed: false,      // 文と単語の時刻があるか
@@ -15,7 +15,6 @@ const state = {
   repeat: "off",
   stopAt: null,      // この時刻で止めて onStop を呼ぶ
   onStop: null,
-  returnTo: null,    // 単語の試し聞きが終わったら戻る位置
   gapTimer: null,    // 「まねる間」の待ち時間
   selected: null,
   audioUrl: null,
@@ -137,12 +136,13 @@ function renderEpisode(episode) {
     }
     const phrase = element("strong", "", item.phrase);
     phrase.lang = "en";
-    head.append(phrase);
+    head.append(phrase, glossaryAddButton(item));
     const example = element("p", "muted", item.example);
     example.lang = "en";
     li.append(head, element("p", "", item.meaning_ja), element("p", "muted", item.usage_ja), example);
     return li;
   }));
+  refreshAddButtons();
   $("glossary-section").hidden = !episode.glossary.length;
   $("speaking").textContent = episode.speaking_prompt;
   $("speaking-section").hidden = false;
@@ -160,19 +160,14 @@ function clearPending() {
   $("status").textContent = "";
 }
 
-/** 試し聞きの途中なら、元の位置に戻してから次の操作に移る。 */
-function endPreview() {
-  if (state.returnTo === null) return;
-  audio.pause();
-  audio.currentTime = state.returnTo;
-  state.returnTo = null;
+function reportPlayError(error) {
+  if (error.name !== "AbortError") $("message").textContent = `再生できません: ${error.message}`;
 }
 
-function start(rate = state.rate) {
-  audio.playbackRate = rate;
-  audio.play().catch((error) => {
-    if (error.name !== "AbortError") $("message").textContent = `再生できません: ${error.message}`;
-  });
+function start() {
+  clip.audio.pause();
+  audio.playbackRate = state.rate;
+  audio.play().catch(reportPlayError);
 }
 
 function sentenceAt(time) {
@@ -207,7 +202,6 @@ function armRepeat(index) {
 /** 今の位置から再生する。くり返し中は今の文の終わりで折り返す。 */
 function playFromHere() {
   clearPending();
-  endPreview();
   if (state.timed && state.repeat !== "off") {
     armRepeat(state.current >= 0 ? state.current : sentenceAt(audio.currentTime));
   }
@@ -217,7 +211,6 @@ function playFromHere() {
 function seekTo(time) {
   const active = isActive();
   clearPending();
-  endPreview();
   audio.currentTime = Math.max(0, Math.min(time, state.duration));
   if (state.timed) setCurrent(sentenceAt(audio.currentTime));
   if (active) playFromHere();
@@ -226,15 +219,12 @@ function seekTo(time) {
 
 function playSentence(index) {
   clearPending();
-  endPreview();
   audio.currentTime = state.sentences[index].s;
   setCurrent(index, true);
   playFromHere();
 }
 
 function stepSentence(step) {
-  clearPending();
-  endPreview();
   const index = Math.max(0, state.current);
   const sentence = state.sentences[index];
   // 文の途中で「前の文」を押したら、まずその文の頭に戻る
@@ -242,20 +232,15 @@ function stepSentence(step) {
   playSentence(Math.max(0, Math.min(state.sentences.length - 1, restart ? index : index + step)));
 }
 
-/** 一部だけ聞いて、元の位置に戻る。 */
+/** 単語や語句だけを聞く。本編は今の位置で止めておく。 */
 function preview(range, rate) {
   clearPending();
-  const origin = state.returnTo ?? audio.currentTime;
   audio.pause();
-  state.returnTo = origin;
-  audio.currentTime = Math.max(0, range.s - 0.04);
-  state.stopAt = range.e + 0.08;
-  state.onStop = () => { endPreview(); updatePlayer(); };
-  start(rate);
+  updatePlayer();
+  playClip(range, rate).catch(reportPlayError);
 }
 
-const isActive = () =>
-  state.returnTo === null && (!audio.paused || state.gapTimer !== null);
+const isActive = () => !audio.paused || state.gapTimer !== null;
 
 function togglePlay() {
   if (isActive()) {
@@ -291,22 +276,21 @@ function setCurrent(index, scroll = isActive()) {
 
 function highlightWord() {
   document.querySelector(".w.now")?.classList.remove("now");
-  if (!state.timed || audio.paused || state.current < 0 || state.returnTo !== null) return;
+  if (!state.timed || audio.paused || state.current < 0) return;
   const now = audio.currentTime;
   const word = state.sentences[state.current].words.findLast((w) => w.s <= now);
   word?.el.classList.add("now");
 }
 
 function updatePlayer() {
-  const time = state.returnTo ?? audio.currentTime;
-  $("seek").value = time;
-  $("now").textContent = clock(time);
+  $("seek").value = audio.currentTime;
+  $("now").textContent = clock(audio.currentTime);
   $("play").textContent = isActive() ? "❚❚" : "▶";
   $("play").setAttribute("aria-label", isActive() ? "一時停止" : "再生");
   highlightWord();
 }
 
-// timeupdate は間隔が粗く単語の終わりで止められないため、自分で見張る
+// timeupdate は間隔が粗く文の終わりで止められないため、自分で見張る
 setInterval(() => {
   if (audio.paused) return;
   if (state.stopAt !== null && audio.currentTime >= state.stopAt) {
@@ -314,7 +298,7 @@ setInterval(() => {
     return;
   }
   // くり返し中は、次の文の頭に触れても今の文にとどまる
-  if (state.timed && state.returnTo === null && state.stopAt === null) {
+  if (state.timed && state.stopAt === null) {
     setCurrent(sentenceAt(audio.currentTime));
   }
   updatePlayer();
@@ -339,12 +323,8 @@ function selectWord(word, sentenceIndex) {
   state.selected?.word.el.classList.remove("selected");
   state.selected = { word, sentenceIndex };
   word.el.classList.add("selected");
-  const note = word.note;
-  $("word-text").textContent = word.w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
-  $("word-note").textContent = note
-    ? `${note.phrase}：${note.meaning_ja}｜${note.usage_ja}`
-    : "";
-  $("word-phrase").hidden = !note;
+  $("word-text").textContent = bareWord(word.w);
+  showWordNote();
   for (const id of ["word-play", "word-slow", "word-phrase", "word-sentence", "word-from"]) {
     $(id).disabled = !state.timed;
   }
@@ -366,7 +346,6 @@ $("word-sentence").addEventListener("click", () => playSentence(state.selected.s
 $("word-from").addEventListener("click", () => {
   const { word, sentenceIndex } = state.selected;
   clearPending();
-  endPreview();
   audio.currentTime = word.s;
   setCurrent(sentenceIndex);
   playFromHere();
@@ -389,7 +368,7 @@ function setRate(rate) {
   $("rate").value = state.rate;
   $("rate-text").textContent = state.rate.toFixed(2);
   localStorage.setItem("rate", state.rate);
-  if (state.returnTo === null) audio.playbackRate = state.rate;
+  audio.playbackRate = state.rate;
 }
 
 $("modes").addEventListener("click", (event) => {
@@ -398,8 +377,8 @@ $("modes").addEventListener("click", (event) => {
 $("play").addEventListener("click", togglePlay);
 $("prev").addEventListener("click", () => stepSentence(-1));
 $("next").addEventListener("click", () => stepSentence(1));
-$("back").addEventListener("click", () => seekTo((state.returnTo ?? audio.currentTime) - 3));
-$("forward").addEventListener("click", () => seekTo((state.returnTo ?? audio.currentTime) + 3));
+$("back").addEventListener("click", () => seekTo(audio.currentTime - 3));
+$("forward").addEventListener("click", () => seekTo(audio.currentTime + 3));
 $("seek").addEventListener("input", (event) => seekTo(Number(event.target.value)));
 $("rate").addEventListener("input", (event) => setRate(Number(event.target.value)));
 $("repeat").addEventListener("change", (event) => {
@@ -521,10 +500,10 @@ async function getJson(url) {
 
 const localStore = {
   list: () => getJson("data/index.json"),
-  async episode({ date }) {
+  async episode({ id }) {
     const [episode, response] = await Promise.all([
-      getJson(`data/${date}/episode.json`),
-      fetch(`data/${date}/audio.mp3`),
+      getJson(`data/${id}/episode.json`),
+      fetch(`data/${id}/audio.mp3`),
     ]);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return { episode, blob: await response.blob() };
@@ -537,6 +516,11 @@ const localStore = {
       body: JSON.stringify(settings),
     });
     if (!response.ok) throw new Error((await response.json()).error);
+  },
+  // PC だけのモードでは、単語帳はこのブラウザの中だけに保存する
+  syncVocab: async (cards) => cards,
+  async explain() {
+    throw new Error("新しい解説は、Driveにつないだスマホ用のページで使えます");
   },
 };
 
@@ -571,20 +555,20 @@ const driveStore = {
   async list() {
     try {
       const { episodes } = await callDrive("list");
-      localStorage.setItem("episodes", JSON.stringify(episodes));
+      localStorage.setItem("episode-list", JSON.stringify(episodes));
       return episodes;
     } catch (error) {
-      const saved = localStorage.getItem("episodes");
+      const saved = localStorage.getItem("episode-list");
       if (error.reconnect || !saved) throw error;
       return JSON.parse(saved); // 電波がないときは前回の一覧を使う
     }
   },
-  async episode({ date, updated }) {
+  async episode({ id, updated }) {
     const cache = await caches.open("episodes");
-    const key = `/offline-episodes/${date}/${updated}`;
+    const key = `/offline-episodes/${id}/${updated}`;
     let response = await cache.match(key);
     if (!response) {
-      response = new Response(JSON.stringify(await callDrive("episode", { date })));
+      response = new Response(JSON.stringify(await callDrive("episode", { id })));
       // 容量不足などで控えられなくても、今回の再生は続ける
       await cache.put(key, response.clone()).catch(() => {});
       await this.prune(cache);
@@ -595,7 +579,7 @@ const driveStore = {
   },
   async prune(cache) {
     const keep = new Set(
-      state.episodes.slice(0, KEEP_OFFLINE).map((e) => `/offline-episodes/${e.date}/${e.updated}`)
+      state.episodes.slice(0, KEEP_OFFLINE).map((e) => `/offline-episodes/${e.id}/${e.updated}`)
     );
     for (const request of await cache.keys()) {
       if (!keep.has(new URL(request.url).pathname)) await cache.delete(request);
@@ -607,6 +591,8 @@ const driveStore = {
     return settings;
   },
   putSettings: (settings) => callDrive("putSettings", { settings }),
+  syncVocab: async (cards) => (await callDrive("syncVocab", { cards })).cards,
+  explain: async (word, sentence) => (await callDrive("explain", { word, sentence })).item,
 };
 
 const store = LOCAL ? localStore : driveStore;
@@ -648,25 +634,34 @@ $("connect-form").addEventListener("submit", async (event) => {
   $("connect-text").value = "";
   $("connect").close();
   await loadList();
+  await syncVocab();
 });
 
 // ---------- 読み込み ----------
 
-async function loadEpisode(date) {
+const SOURCES = { gemini: "AI生成", script: "自作台本", audio: "既存音声" };
+
+async function loadEpisode(id) {
   clearPending();
   audio.pause();
-  state.returnTo = null;
+  clip.audio.pause();
   $("message").textContent = "教材を読み込んでいます…";
   try {
+    const entry = state.episodes.find((e) => e.id === id);
     // 音声は丸ごと読み込む。位置の移動が確実で、通信も1回で済む
-    const { episode, blob } = await store.episode(state.episodes.find((e) => e.date === date));
-    if ($("episodes").value !== date) return; // 読み込み中に別の教材が選ばれた
+    const { episode, blob } = await store.episode(entry);
+    const samples = await decodeAudio(blob);
+    if ($("episodes").value !== id) return; // 読み込み中に別の教材が選ばれた
+    clip.samples = samples;
+    refineTimes(episode.lines, samples);
     if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
     state.audioUrl = URL.createObjectURL(blob);
     audio.src = state.audioUrl;
     showDuration(episode.duration);
     renderEpisode(episode);
-    state.loaded = date;
+    $("source").textContent = [SOURCES[entry.source], episode.source_name, id]
+      .filter(Boolean).join("・");
+    state.loaded = id;
     $("player").hidden = false;
     updatePlayer();
     window.scrollTo(0, 0);
@@ -688,12 +683,21 @@ async function loadList() {
     $("message").textContent = "教材がまだありません。PCで教材を作ってください。";
     return;
   }
-  $("episodes").replaceChildren(...state.episodes.map((e) => {
-    const option = element("option", "", `${e.date}　${e.title}`);
-    option.value = e.date;
-    return option;
+  // 種類ごとにまとめて並べ、最初は全体で最も新しい教材を開く
+  $("episodes").replaceChildren(...Object.entries(SOURCES).flatMap(([source, label]) => {
+    const mine = state.episodes.filter((e) => e.source === source);
+    if (!mine.length) return [];
+    const group = element("optgroup");
+    group.label = label;
+    for (const e of mine) {
+      const option = element("option", "", `${e.date}　${e.title}`);
+      option.value = e.id;
+      group.append(option);
+    }
+    return [group];
   }));
-  await loadEpisode(state.episodes[0].date);
+  $("episodes").value = state.episodes[0].id;
+  await loadEpisode(state.episodes[0].id);
 }
 
 $("episodes").addEventListener("change", (event) => loadEpisode(event.target.value));
@@ -702,4 +706,7 @@ setRate(Number(localStorage.getItem("rate")) || 1);
 if (!LOCAL && "serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js");
 }
-loadList();
+initVocab();
+loadList().then(() => {
+  if (LOCAL || savedConnection()) syncVocab();
+});

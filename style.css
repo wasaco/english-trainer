@@ -32,6 +32,7 @@ main { padding: 0 16px 320px; }
 
 h1 { margin: 8px 0; font-size: 1.35rem; line-height: 1.35; }
 h2 { margin: 32px 0 8px; font-size: 1.05rem; }
+#source { margin: 0 0 6px; }
 #summary { margin: 0 0 16px; color: var(--muted); }
 #message:empty { display: none; }
 #message {
@@ -97,11 +98,23 @@ body[data-mode="en"] .ja, body[data-mode="hide"] .ja { display: none; }
 body[data-mode="hide"] .sentence:not(.revealed) > p { filter: blur(7px); cursor: pointer; }
 body[data-mode="hide"] .sentence:not(.revealed) .w { pointer-events: none; }
 
-#glossary { margin: 0; padding: 0; list-style: none; }
-#glossary li { padding: 12px 0; border-top: 1px solid var(--line); }
-#glossary .phrase-head { display: flex; gap: 8px; align-items: center; }
-#glossary p { margin: 4px 0 0; }
-#glossary .muted { color: var(--muted); font-size: .92rem; }
+.phrases { margin: 0; padding: 0; list-style: none; }
+.phrases li { padding: 12px 0; border-top: 1px solid var(--line); }
+.phrases p { margin: 4px 0 0; }
+.phrase-head { display: flex; gap: 8px; align-items: center; }
+.phrase-head strong { flex: 1; min-width: 0; }
+.phrase-head button { flex: none; font-size: .9rem; }
+.muted { color: var(--muted); font-size: .92rem; }
+
+#vocab { min-height: min(480px, 80vh); }
+#vocab h2 { margin: 0; }
+#vocab-tabs { margin-top: 12px; }
+.question { font-size: 1.25rem; font-weight: 600; }
+.answer { font-size: 1.25rem; }
+.wide { width: 100%; }
+.grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.grades button { padding: 8px 2px; line-height: 1.3; }
+.grades small { display: block; color: var(--muted); }
 
 #player {
   position: fixed;

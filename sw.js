@@ -2,8 +2,8 @@
 // 画面のファイルだけを控えておき、電波がなくてもアプリを開けるようにする。
 // 教材の控えは app.js が別のキャッシュ("episodes")で管理する。
 
-const CACHE = "shell-v1";
-const FILES = ["./", "style.css", "app.js", "manifest.webmanifest", "icon.svg"];
+const CACHE = "shell-v2";
+const FILES = ["./", "style.css", "clip.js", "vocab.js", "app.js", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

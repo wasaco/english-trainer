@@ -15,12 +15,14 @@
 <body>
   <header>
     <select id="episodes" aria-label="教材を選ぶ"></select>
+    <button id="open-vocab" type="button">単語帳</button>
     <button id="open-settings" type="button">設定</button>
   </header>
 
   <main>
     <p id="message" role="status"></p>
     <h1 id="title"></h1>
+    <p id="source" class="muted"></p>
     <p id="summary"></p>
     <div id="modes" class="segmented" role="group" aria-label="字幕">
       <button type="button" data-mode="hide">字幕なし</button>
@@ -30,7 +32,7 @@
     <div id="script"></div>
     <section id="glossary-section" hidden>
       <h2>語句</h2>
-      <ul id="glossary"></ul>
+      <ul id="glossary" class="phrases"></ul>
     </section>
     <section id="speaking-section" hidden>
       <h2>話してみよう</h2>
@@ -49,7 +51,9 @@
         <button id="word-play" type="button">もう一度</button>
         <button id="word-slow" type="button">ゆっくり</button>
         <button id="word-phrase" type="button">語句を聞く</button>
-        <button id="word-sentence"type="button">この文を聞く</button>
+        <button id="word-explain" type="button">意味を見る</button>
+        <button id="word-add" type="button">単語帳に追加</button>
+        <button id="word-sentence" type="button">この文を聞く</button>
         <button id="word-from" type="button">ここから再生</button>
       </div>
     </div>
@@ -129,12 +133,28 @@
       <p id="settings-error" role="alert"></p>
       <div class="dialog-actions">
         <button id="reconnect" type="button">接続を変える</button>
-        <button id="settings-cancel"type="button">やめる</button>
+        <button id="settings-cancel" type="button">やめる</button>
         <button type="submit" class="primary">保存</button>
       </div>
     </form>
   </dialog>
 
+  <dialog id="vocab">
+    <div class="word-head">
+      <h2>単語帳</h2>
+      <button id="vocab-close" type="button" aria-label="閉じる">✕</button>
+    </div>
+    <div id="vocab-tabs" class="segmented" role="group" aria-label="表示">
+      <button type="button" data-tab="review">復習</button>
+      <button type="button" data-tab="cards">一覧</button>
+    </div>
+    <div id="review"></div>
+    <ul id="cards" class="phrases"></ul>
+    <p id="vocab-status" class="hint" role="status"></p>
+  </dialog>
+
+  <script src="clip.js"></script>
+  <script src="vocab.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
