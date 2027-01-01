@@ -26,7 +26,11 @@ const state = {
   selected: null,
   audioUrl: null,
   savedAt: 0,        // 最後に位置を記録した時刻
+  loop: null,        // 本文のない教材の A–B くり返し {a, b}。b が null なら終わりを選ぶ前
 };
+
+// これより長い音声は、波形をすべて展開するとメモリを使いすぎるので読み取らない(秒)
+const LONG_AUDIO = 480;
 
 const PLAY_ICON = "▶";
 const PAUSE_ICON = "❚❚";
@@ -48,13 +52,26 @@ function renderSentence(sentence, hasJa) {
   }
   body.append(text);
   if (hasJa) body.append(element("p", "ja", sentence.ja));
-  body.append(textButton("Shadow", null, "shadow-open"));
+  const tools = element("div", "sentence-tools");
+  tools.append(textButton("Shadow", null, "shadow-open"), textButton("Show text", null, "text-toggle"));
+  body.append(tools);
 
   const toggle = textButton("JA", null, "ja-toggle");
   toggle.setAttribute("aria-label", "Japanese translation");
   row.append(play, body, toggle);
   sentence.el = row;
   return row;
+}
+
+const isRevealed = (row) => row.classList.contains("revealed");
+
+/** 「No text」のまま、この文の本文だけを見せる・隠す。まねる欄のボタンの表示もそろえる。 */
+function revealText(row, show) {
+  row.classList.toggle("revealed", show);
+  const label = show ? "Hide text" : "Show text";
+  row.querySelector(".text-toggle").textContent = label;
+  const inPanel = document.querySelector("#shadow-actions .text-toggle");
+  if (inPanel && row === state.sentences[shadow.index]?.el) inPanel.textContent = label;
 }
 
 function renderScript(episode) {
@@ -124,6 +141,14 @@ function renderEpisode(episode) {
   renderScript(episode);
   renderGlossary(episode, ranges);
   for (const id of ["prev", "next"]) $(id).disabled = !state.timed;
+  // 本文のない教材では、本文用のボタンを隠し、15秒の移動と A–B くり返しを出す
+  const plain = !episode.sentences.length;
+  for (const el of document.querySelectorAll(".needs-text")) el.hidden = plain;
+  for (const el of document.querySelectorAll(".no-text")) el.hidden = !plain;
+  $("option-panel").hidden = true;
+  press($("options"), "open", null);
+  setLoop(null);
+  if (plain) $("script").append(element("p", "empty", "No transcript yet. You can still listen and repeat any part."));
   showPanel("controls");
 }
 
@@ -144,15 +169,17 @@ async function openEpisode(id) {
     const episode = toEpisode(raw);
     state.audioUrl = URL.createObjectURL(blob);
     audio.src = state.audioUrl;
+    clip.source = state.audioUrl;
     showDuration(episode.duration);
     renderEpisode(episode);
     $("source").textContent = episodeInfo(entry);
     state.loaded = id;
     resumePosition(id);
     openTalk(id, episode);
+    openDictation(id);
     showPlayTab("script");
     updatePlayer();
-    showMessage(episode.timed ? "" : "This lesson has no timing data, so sentences cannot be played one by one.");
+    showMessage(episode.timed || !episode.sentences.length ? "" : "This lesson has no timing data, so sentences cannot be played one by one.");
     clip.samples = prepareSamples(episode, blob);
   } catch (error) {
     if (state.wanted === id) showError("Could not load this lesson", error);
@@ -161,12 +188,11 @@ async function openEpisode(id) {
 
 /** 波形を読み取り、文と単語の境目を直す。時間がかかるので、表示の後に裏で行う。 */
 async function prepareSamples(episode, blob) {
+  if (!episode.timed || episode.duration > LONG_AUDIO) return null;
   try {
     const samples = await decodeAudio(blob);
-    if (episode.timed) {
-      refineTimes(episode.sentences.flatMap((s) => s.words), samples);
-      episode.sentences.forEach(syncSentence);
-    }
+    refineTimes(episode.sentences.flatMap((s) => s.words), samples);
+    episode.sentences.forEach(syncSentence);
     return samples;
   } catch {
     return null;
@@ -178,6 +204,9 @@ function unloadEpisode() {
   leavePlay();
   if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
   audio.removeAttribute("src");
+  clip.audio.removeAttribute("src");
+  clip.source = null;
+  clip.stopAt = null;
   state.audioUrl = null;
   state.loaded = null;
   clip.samples = Promise.resolve(null);
@@ -195,6 +224,8 @@ function leavePlay() {
   pausePlayback();
   clip.audio.pause();
   cancelRecording();
+  syncDictation();
+  syncActivity();
 }
 
 function resumePosition(id) {
@@ -333,6 +364,26 @@ function preview(range, rate) {
   playClip(range, rate).catch(reportPlayError);
 }
 
+// ---------- A–B くり返し(本文のない教材) ----------
+
+function setLoop(loop) {
+  state.loop = loop;
+  $("loop").textContent = !loop ? "A–B: set start"
+    : loop.b === null ? `A ${clock(loop.a)} – set end`
+      : `A–B ${clock(loop.a)}–${clock(loop.b)} ✕`;
+  $("loop").setAttribute("aria-pressed", String(Boolean(loop)));
+}
+
+/** 押すたびに、始まり → 終わり → 解除 と進む。 */
+function stepLoop() {
+  const now = audio.currentTime;
+  if (!state.loop) setLoop({ a: now, b: null });
+  else if (state.loop.b === null && now > state.loop.a + 0.5) {
+    setLoop({ ...state.loop, b: now });
+    seekTo(state.loop.a);
+  } else setLoop(null);
+}
+
 function finishRange() {
   const callback = state.onStop;
   state.stopAt = null;
@@ -353,6 +404,12 @@ setInterval(() => {
   if (state.stopAt !== null && audio.currentTime >= state.stopAt) {
     finishRange();
     return;
+  }
+  if (state.stopAt === null) {
+    const now = audio.currentTime;
+    const skip = state.episode.skips.find((x) => now >= x.start && now < x.end - 0.1);
+    if (skip) audio.currentTime = Math.min(skip.end, state.duration);
+    else if (state.loop?.b && now >= state.loop.b) audio.currentTime = state.loop.a;
   }
   // 1文だけの再生中は、次の文の頭に触れても今の文にとどまる
   if (state.timed && state.stopAt === null) setCurrent(sentenceAt(audio.currentTime));
@@ -385,6 +442,7 @@ function setCurrent(index, scroll = true) {
   state.current = index;
   const row = state.sentences[index].el;
   row.classList.add("current");
+  placeDictation();
   if (scroll) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
@@ -471,9 +529,11 @@ $("script").addEventListener("click", (event) => {
     ja.classList.toggle("shown");
   } else if (event.target.closest(".shadow-open")) {
     openShadow(index);
+  } else if (event.target.closest(".text-toggle")) {
+    revealText(row, !isRevealed(row));
   } else if (event.target.closest(".en")) {
-    if (state.mode === "hide" && !row.classList.contains("revealed")) {
-      row.classList.add("revealed");
+    if (state.mode === "hide" && !isRevealed(row)) {
+      revealText(row, true);
       return;
     }
     // 最初のタップで文を再生し、今いる文では単語を選べる
@@ -495,11 +555,11 @@ function setMode(mode) {
   state.mode = mode;
   document.body.dataset.mode = mode;
   localStorage.setItem("mode", mode);
-  for (const name of ["revealed", "shown"]) {
-    document.querySelectorAll(`.${name}`).forEach((el) => el.classList.remove(name));
-  }
+  document.querySelectorAll(".revealed").forEach((row) => revealText(row, false));
+  document.querySelectorAll(".shown").forEach((el) => el.classList.remove("shown"));
   press(option("mode"), "value", mode);
   optionButton("mode").textContent = MODE_NAMES[mode];
+  placeDictation();
 }
 
 function setRate(rate) {
@@ -549,6 +609,9 @@ $("prev").addEventListener("click", () => stepSentence(-1));
 $("next").addEventListener("click", () => stepSentence(1));
 $("back").addEventListener("click", () => seekTo(audio.currentTime - 3));
 $("forward").addEventListener("click", () => seekTo(audio.currentTime + 3));
+$("back15").addEventListener("click", () => seekTo(audio.currentTime - 15));
+$("forward15").addEventListener("click", () => seekTo(audio.currentTime + 15));
+$("loop").addEventListener("click", stepLoop);
 $("seek").addEventListener("input", (event) => seekTo(Number(event.target.value)));
 $("rate").addEventListener("input", (event) => setRate(Number(event.target.value)));
 

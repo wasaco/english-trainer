@@ -15,7 +15,7 @@ function showError(what, error) {
 // ---------- 画面の切り替え ----------
 // アドレスの # で切り替えるので、スマホの「戻る」がそのまま使える。
 
-const MENU_SCREENS = ["home", "vocab", "settings"];
+const MENU_SCREENS = ["home", "vocab", "progress", "settings"];
 const screenNow = { name: null, homeScroll: 0 };
 
 function route() {
@@ -52,6 +52,10 @@ function route() {
   if (screen === "review") startReview(name === "practice");
   if (screen === "vocab" || screen === "review") fillExamples();
   if (screen === "settings") loadSettings();
+  if (screen === "progress") {
+    renderProgress();
+    syncActivity();
+  }
 }
 
 window.addEventListener("hashchange", route);
@@ -177,6 +181,7 @@ $("connect-form").addEventListener("submit", async (event) => {
   $("connect").close();
   await loadList();
   await syncVocab();
+  syncActivity();
   route();
 });
 
@@ -193,3 +198,4 @@ if (!LOCAL && "serviceWorker" in navigator && location.protocol === "https:") {
 route();
 if (screenNow.name !== "play") loadList();
 syncVocab();
+syncActivity();

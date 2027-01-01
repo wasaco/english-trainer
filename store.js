@@ -57,6 +57,15 @@ const localStore = {
   explain: needDrive,
   examples: needDrive,
   getSpeaking: async () => [],
+  getScores: async () => [],
+  syncActivity: async () => ({}),
+  async syncDictation(episodeId, attempts) {
+    const key = `dictation-${episodeId}`;
+    const records = readLocal(key, {});
+    for (const attempt of attempts) addAttempt(records, attempt);
+    if (attempts.length) writeLocal(key, records);
+    return records;
+  },
   saveRecording: needDrive,
   getRecording: needDrive,
   deleteRecording: needDrive,
@@ -130,6 +139,10 @@ const driveStore = {
   explain: async (word, sentence) => (await callDrive("explain", { word, sentence })).item,
   examples: async (cards) => (await callDrive("examples", { cards })).items,
   getSpeaking: async (episodeId) => (await callDrive("getSpeaking", { episodeId })).attempts,
+  getScores: async () => (await callDrive("getScores")).scores,
+  syncActivity: async (device, days) => (await callDrive("syncActivity", { device, days })).devices,
+  syncDictation: async (episodeId, attempts) =>
+    (await callDrive("syncDictation", { episodeId, attempts })).records,
   async saveRecording(blob, details) {
     const mime = blob.type.split(";")[0];
     const audio = await toBase64(blob);

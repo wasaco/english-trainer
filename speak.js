@@ -81,6 +81,11 @@ function renderShadow(message, recording = false) {
       textButton("Save to Drive", saveShadow)
     );
   }
+  if (state.mode === "hide") {
+    const { el: row } = state.sentences[shadow.index];
+    buttons.push(textButton(isRevealed(row) ? "Hide text" : "Show text",
+      () => revealText(row, !isRevealed(row)), "text-toggle"));
+  }
   $("shadow-actions").replaceChildren(...buttons);
 }
 
@@ -125,6 +130,7 @@ async function saveShadow(event) {
       prompt: sentenceText(state.sentences[shadow.index]),
       seconds: 0,
     });
+    addActivity("speak", 1);
     talk.attempts.push(attempt);
     renderAttempts();
     button.textContent = "Saved";
@@ -246,6 +252,7 @@ async function sendAnswer(withFeedback) {
         episodeId, kind: "answer", prompt: task.prompt, seconds: talk.seconds,
       });
       if (!current()) return;
+      addActivity("speak", 1);
       talk.saved = attempt;
       talk.attempts.push(attempt);
       renderAttempts();
@@ -355,6 +362,10 @@ function feedbackView(feedback, targets) {
     return box;
   }
   const add = (title, ...parts) => box.append(element("h3", "", title), ...parts);
+  if (feedback.scores) add("Score", scoreView(feedback.scores));
+  else if (feedback.scores === null) {
+    box.append(element("p", "hint", "Too short to score. Say at least 20 words next time."));
+  }
   add("What worked", element("p", "", feedback.good_ja));
   if (feedback.progress_ja) add("Since last time", element("p", "", feedback.progress_ja));
   if (feedback.fixes.length) {
@@ -382,12 +393,32 @@ function feedbackView(feedback, targets) {
   return box;
 }
 
+/** 総合点と4項目。横棒は長さだけで読めるよう、1色にする。 */
+function scoreView(scores) {
+  const box = element("div", "scores");
+  const total = element("p", "score-total", String(scores.overall));
+  total.append(element("small", "muted", ` / 100 · around ${levelOf(scores.overall)}`));
+  box.append(total);
+  for (const [skill, label] of Object.entries(SKILLS)) {
+    if (skill === "overall") continue;
+    const row = element("div", "score-row");
+    const bar = element("progress");
+    bar.max = 100;
+    bar.value = scores[skill];
+    bar.setAttribute("aria-label", label);
+    row.append(element("span", "", label), bar, element("span", "score-value", String(scores[skill])));
+    box.append(row);
+  }
+  return box;
+}
+
 function attemptLabel(attempt) {
   const date = new Date(attempt.at).toLocaleString("en-US", {
     month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
   });
   const kind = attempt.kind === "shadow" ? "Shadowing" : "Speaking";
-  return [date, kind, attempt.feedback && "Feedback"].filter(Boolean).join(" · ");
+  const score = attempt.feedback?.scores && `Score ${attempt.feedback.scores.overall}`;
+  return [date, kind, score || (attempt.feedback && "Feedback")].filter(Boolean).join(" · ");
 }
 
 function renderAttempts(message = "") {

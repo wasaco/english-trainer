@@ -8,7 +8,11 @@ const MIN_LENGTH = 0.14; // 単語の再生の最低の長さ(秒)
 const QUIET = 0.01;   // これより小さい音は無音とみなす
 
 // samples は波形の読み取りが終わると届く。教材の表示と再生は、これを待たない
-const clip = { samples: Promise.resolve(null), audio: new Audio(), url: null };
+// source は教材の音声そのもの。波形を読み取れない・読み取らないときに、該当部分だけを流す
+const clip = {
+  samples: Promise.resolve(null), audio: new Audio(), url: null,
+  source: null, stopAt: null, token: 0,
+};
 
 async function decodeAudio(blob, rate = SAMPLE_RATE) {
   const context = new OfflineAudioContext(1, 1, rate);
@@ -107,14 +111,45 @@ function encodeWav(part, rate, tail = 0) {
 /** 範囲だけを再生する。本編の再生位置は動かさない。 */
 async function playClip(range, rate) {
   clip.audio.pause();
+  const token = ++clip.token;
   const samples = await clip.samples;
-  if (!samples) throw new Error("The audio could not be processed on this device");
-  return playBlob(cutWav(samples, range), rate);
+  if (token !== clip.token) return undefined; // 待つ間に別の部分が選ばれた
+  return samples ? playBlob(cutWav(samples, range), rate) : playSource(range, rate);
 }
+
+/** 教材の音声の一部をそのまま流す。波形を使わないので、長い音声でもメモリを使わない。 */
+async function playSource({ s, e }, rate) {
+  const { audio: part, token } = clip;
+  if (!clip.source) throw new Error("The audio is not ready");
+  if (part.src !== clip.source) {
+    part.src = clip.source;
+    await new Promise((resolve, reject) => {
+      part.addEventListener("loadedmetadata", resolve, { once: true });
+      part.addEventListener("error", () => reject(new Error("The audio could not be read")), { once: true });
+      part.load();
+    });
+    if (token !== clip.token) return undefined;
+  }
+  part.playbackRate = rate;
+  part.currentTime = Math.max(0, s - 0.05);
+  clip.stopAt = Math.max(e + 0.05, s + MIN_LENGTH);
+  return part.play();
+}
+
+// 一部だけを流しているとき、終わりで止める。待っている処理のため ended も知らせる
+setInterval(() => {
+  if (clip.stopAt === null || clip.audio.currentTime < clip.stopAt) return;
+  clip.stopAt = null;
+  if (clip.audio.paused) return;
+  clip.audio.pause();
+  clip.audio.dispatchEvent(new Event("ended"));
+}, 20);
 
 /** 短い音声を再生する。再生の終わりは clip.audio の ended で分かる。 */
 function playBlob(blob, rate = 1) {
   clip.audio.pause();
+  clip.token += 1;
+  clip.stopAt = null;
   if (clip.url) URL.revokeObjectURL(clip.url);
   clip.url = URL.createObjectURL(blob);
   clip.audio.src = clip.url;

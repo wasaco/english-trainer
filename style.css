@@ -215,8 +215,10 @@ body[data-size="4"] { --script-size: 1.9rem; }
 .current .w:hover { background: var(--line); }
 .w.selected { outline: 2px solid var(--accent); }
 .w.now { background: var(--word); }
-.shadow-open { display: none; min-height: 40px; margin: 6px 0 2px; font-size: .85rem; color: var(--accent); }
-.current .shadow-open:not(:disabled) { display: inline-block; }
+.sentence-tools { display: none; gap: 8px; margin: 6px 0 2px; }
+.sentence-tools button { min-height: 40px; font-size: .85rem; color: var(--accent); }
+.current .sentence-tools { display: flex; }
+body:not([data-mode="hide"]) .sentence-tools .text-toggle { display: none; }
 
 /* 訳は「英語＋訳」では全部、それ以外では「訳」を押した文だけ表示する */
 .ja { display: none; margin: 2px 0 4px; color: var(--muted); font-size: calc(var(--script-size) * .82); }
@@ -239,8 +241,8 @@ body[data-mode="hide"] .sentence:not(.revealed) .en { filter: blur(7px); }
 .seek input { flex: 1; min-width: 0; }
 .transport { display: flex; gap: 10px; justify-content: center; align-items: center; margin: 4px 0 8px; }
 .transport .icon { border-color: transparent; background: none; }
-.skip { min-width: 76px; padding-inline: 6px; font-weight: 600; white-space: nowrap; }
-.round { width: 60px; height: 60px; padding: 0; border-radius: 50%; font-size: 1.15rem; }
+.skip { flex: 0 1 76px; min-width: 0; padding-inline: 6px; font-weight: 600; white-space: nowrap; }
+.round { flex: none; width: 60px; height: 60px; padding: 0; border-radius: 50%; font-size: 1.15rem; }
 #options { justify-content: center; margin: 0; gap: 6px; }
 #options button { padding-inline: 11px; font-size: .82rem; }
 #option-panel { margin-bottom: 10px; }
@@ -292,6 +294,51 @@ summary { min-height: 32px; cursor: pointer; }
 .grades button { padding: 10px 2px; line-height: 1.3; }
 .grades small { display: block; color: var(--muted); }
 #review .actions { margin-top: 20px; }
+
+/* ---------- ディクテーション ---------- */
+
+#dictation-summary { margin: 0 0 12px; }
+.dictation { margin: 8px 0 6px; }
+.dictation textarea { width: 100%; font-size: max(16px, var(--script-size)); resize: vertical; }
+.dictation .actions { margin-top: 6px; }
+.dictation .actions button { flex: 0 1 auto; padding-inline: 10px; }
+.dictation-result { scroll-margin: 64px 0 220px; }
+.dictation p { margin: 6px 0 0; }
+.dictation-score { font-size: 1.5rem; font-weight: 600; }
+.dictation-score small { font-weight: 400; }
+.dictation-diff { font-size: var(--script-size); line-height: 1.7; }
+.miss { padding: 0 2px; border-bottom: 2px solid var(--danger); background: none; color: var(--danger); font-weight: 600; }
+.extra { color: var(--muted); }
+
+/* ---------- 点数と記録 ---------- */
+
+.score-total { font-size: 1.8rem; font-weight: 600; }
+.score-total small { font-size: .9rem; font-weight: 400; }
+.score-row { display: grid; grid-template-columns: 6em 1fr 2em; gap: 10px; align-items: center; font-size: .9rem; }
+.score-row progress { height: 8px; border-radius: 4px; }
+.score-value { text-align: right; font-variant-numeric: tabular-nums; }
+.streak { display: flex; gap: 10px; align-items: center; min-height: 44px; color: inherit; text-decoration: none; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.stat { display: grid; align-content: start; gap: 2px; }
+.stat-value { font-size: 1.7rem; line-height: 1.3; }
+.calendar { display: block; width: 100%; max-width: 420px; height: auto; fill: inherit; stroke: none; }
+.calendar text, .line-chart text { fill: var(--muted); stroke: none; font-size: 11px; }
+.cell { cursor: pointer; stroke: none; }
+.level-0 { fill: light-dark(#e9ebee, #2a2f35); }
+.level-1 { fill: light-dark(#b5dcd7, #1f4b47); }
+.level-2 { fill: light-dark(#74bdb4, #2f7a72); }
+.level-3 { fill: light-dark(#2f9187, #45a59a); }
+.level-4 { fill: light-dark(#0b6b62, #7fe0d4); }
+.cell.today { stroke: var(--text); stroke-width: 1.5; }
+.calendar-key { display: flex; gap: 6px; align-items: center; margin-top: 8px; color: var(--muted); font-size: .8rem; }
+.swatches { width: 76px; height: 12px; }
+.line-chart { display: block; width: 100%; max-width: 560px; height: auto; touch-action: pan-y; }
+.line-chart .grid { stroke: var(--line); stroke-width: 1; }
+.line-chart .band { stroke-dasharray: 2 4; }
+.line-chart .line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.line-chart .dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.chart-detail strong { font-size: 1.4rem; }
+.plain-list { margin: 0; padding-left: 1.2em; }
 
 /* ---------- 設定と接続 ---------- */
 

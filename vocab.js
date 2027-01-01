@@ -426,6 +426,7 @@ function renderReview() {
     parts.push(hint, textButton("Show answer", () => {
       review.open = true;
       renderReview();
+      speak(card.phrase);
     }, "primary wide"));
   } else {
     const head = element("div", "phrase-head");
@@ -461,6 +462,8 @@ function practiceButtons() {
 function nextCard(again) {
   const id = review.queue.shift();
   if (again) review.queue.push(id);
+  speechSynthesis.cancel();
+  addActivity("words", 1);
   review.open = false;
   renderReview();
 }

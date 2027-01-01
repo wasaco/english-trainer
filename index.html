@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-title" content="English">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <!-- 画面の言葉は英語。訳や解説は日本語なので、漢字の字形が崩れないよう lang は ja のままにする -->
 <body>
@@ -37,7 +37,7 @@
         <p id="source" class="muted"></p>
       </div>
     </header>
-    <div id="play-tabs" class="tabs" role="group" aria-label="View">
+    <div id="play-tabs" class="tabs needs-text" role="group" aria-label="View">
       <button type="button" data-tab="script">Script</button>
       <button type="button" data-tab="glossary">Phrases</button>
       <button type="button" data-tab="speak">Speak</button>
@@ -45,6 +45,7 @@
     <section id="tab-script">
       <p id="summary" class="muted"></p>
       <nav id="sections" class="chips small" aria-label="Sections"></nav>
+      <p id="dictation-summary" hidden></p>
       <div id="script"></div>
     </section>
     <ul id="tab-glossary" class="rows" hidden></ul>
@@ -72,6 +73,11 @@
       <div class="bar-title"><h1 id="review-title"></h1></div>
     </header>
     <div id="review"></div>
+  </main>
+
+  <main id="screen-progress" class="screen" hidden>
+    <h1>Progress</h1>
+    <div id="progress"></div>
   </main>
 
   <main id="screen-settings" class="screen" hidden>
@@ -112,7 +118,7 @@
       <button id="reconnect" type="button">Change Google Drive connection</button>
     </div>
     <p class="hint">Refresh the list after adding or removing files directly in Drive.</p>
-    <p class="hint">App version: 5</p>
+    <p class="hint">App version: 6</p>
   </main>
 
   <footer id="player" hidden>
@@ -146,22 +152,25 @@
         <span id="total">0:00</span>
       </div>
       <div class="transport">
-        <button id="prev" type="button" class="icon" aria-label="Previous sentence">
+        <button id="prev" type="button" class="icon needs-text" aria-label="Previous sentence">
           <svg viewBox="0 0 24 24"><path d="M7 5v14M19 5l-9 7 9 7z"/></svg>
         </button>
+        <button id="back15" type="button" class="skip no-text" aria-label="Back 15 seconds" hidden>−15</button>
         <button id="back" type="button" class="skip" aria-label="Back 3 seconds">−3 s</button>
         <button id="play" type="button" class="primary round" aria-label="Play from here"></button>
         <button id="forward" type="button" class="skip" aria-label="Forward 3 seconds">+3 s</button>
-        <button id="next" type="button" class="icon" aria-label="Next sentence">
+        <button id="forward15" type="button" class="skip no-text" aria-label="Forward 15 seconds" hidden>+15</button>
+        <button id="next" type="button" class="icon needs-text" aria-label="Next sentence">
           <svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l9 7-9 7z"/></svg>
         </button>
       </div>
       <p id="status" role="status"></p>
       <div id="options" class="chips small">
-        <button type="button" data-open="mode"></button>
+        <button type="button" data-open="mode" class="needs-text"></button>
         <button type="button" data-open="rate"></button>
-        <button type="button" data-open="repeat"></button>
-        <button type="button" data-open="size" aria-label="Text size">Aa</button>
+        <button type="button" data-open="repeat" class="needs-text"></button>
+        <button type="button" data-open="size" class="needs-text" aria-label="Text size">Aa</button>
+        <button id="loop" type="button" class="no-text" hidden></button>
       </div>
     </div>
 
@@ -202,6 +211,9 @@
     <a href="#/vocab" data-screen="vocab">
       <svg viewBox="0 0 24 24"><path d="M8 7h12v13H8zM5 16V4h11"/></svg><span id="menu-vocab">Words</span>
     </a>
+    <a href="#/progress" data-screen="progress">
+      <svg viewBox="0 0 24 24"><path d="M4 20h16M6 16l4-5 4 3 5-8"/></svg>Progress
+    </a>
     <a href="#/settings" data-screen="settings">
       <svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>Settings
     </a>
@@ -224,13 +236,15 @@
   </dialog>
 
   <!-- 画面を直したら、?v= と「App version」と sw.js の VERSION を同じ番号に上げる。古いファイルとの混在を防ぐため -->
-  <script src="episode.js?v=5"></script>
-  <script src="store.js?v=5"></script>
-  <script src="clip.js?v=5"></script>
-  <script src="home.js?v=5"></script>
-  <script src="vocab.js?v=5"></script>
-  <script src="player.js?v=5"></script>
-  <script src="speak.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="episode.js?v=6"></script>
+  <script src="store.js?v=6"></script>
+  <script src="clip.js?v=6"></script>
+  <script src="home.js?v=6"></script>
+  <script src="vocab.js?v=6"></script>
+  <script src="player.js?v=6"></script>
+  <script src="dictation.js?v=6"></script>
+  <script src="speak.js?v=6"></script>
+  <script src="progress.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

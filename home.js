@@ -86,6 +86,14 @@ function renderHomeTop() {
     card.append(element("strong", "", `${wordCount(due)} to review`), element("span", "muted", "Start"));
     parts.push(card);
   }
+  const { current, doneToday } = streaks(totalDays());
+  if (current) {
+    const link = element("a", "streak");
+    link.href = "#/progress";
+    link.append(element("strong", "", `${current}-day streak`),
+      element("span", "muted", doneToday ? "Done for today" : "Practice today to keep it"));
+    parts.push(link);
+  }
   $("home-top").replaceChildren(...parts);
 }
 

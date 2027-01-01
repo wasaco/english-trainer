@@ -102,6 +102,7 @@ function toEpisode(raw) {
       { id: "A", role: raw.role_a }, { id: "B", role: raw.role_b },
     ],
     sections: raw.sections || [],
+    skips: raw.skips || [], // 続けて再生するときに飛ばす区間(広告など)
     lines,
     sentences,
     timed: sentences.some((s) => s.s !== null),
