@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-title" content="English">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <header>
@@ -38,6 +38,7 @@
       <h2>話してみよう</h2>
       <p id="speaking" lang="en"></p>
     </section>
+    <p class="hint">画面の版: 3</p>
   </main>
 
   <footer id="player" hidden>
@@ -153,8 +154,9 @@
     <p id="vocab-status" class="hint" role="status"></p>
   </dialog>
 
-  <script src="clip.js"></script>
-  <script src="vocab.js"></script>
-  <script src="app.js"></script>
+  <!-- 画面を直したら、?v= と「画面の版」と sw.js の VERSION を同じ番号に上げる。古いファイルとの混在を防ぐため -->
+  <script src="clip.js?v=3"></script>
+  <script src="vocab.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

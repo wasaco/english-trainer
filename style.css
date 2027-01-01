@@ -86,16 +86,20 @@ body:has(#word-panel:not([hidden])) main { padding-bottom: 440px; }
   padding: 0;
   color: var(--accent);
 }
-.sentence > p { margin: 0; padding-top: 2px; font-size: 1.15rem; line-height: 1.75; }
+.sentence > .ja-toggle { color: var(--muted); font-size: .85rem; }
+.sentence-body { flex: 1; min-width: 0; }
+.en { margin: 0; padding-top: 2px; font-size: 1.15rem; line-height: 1.75; }
 .w { padding: 2px 1px; border-radius: 4px; cursor: pointer; }
 .w:hover { background: var(--line); }
 .w.phrase { border-bottom: 2px dotted var(--accent); }
 .w.selected { outline: 2px solid var(--accent); }
 .w.now { background: var(--word); }
-.ja { margin: 4px 4px 0 48px; color: var(--muted); font-size: .92rem; }
-
-body[data-mode="en"] .ja, body[data-mode="hide"] .ja { display: none; }
-body[data-mode="hide"] .sentence:not(.revealed) > p { filter: blur(7px); cursor: pointer; }
+/* 訳は「英語＋日本語」では全部、それ以外では「訳」を押した文だけ表示する */
+.ja { display: none; margin: 0 0 4px; color: var(--muted); font-size: .92rem; }
+.turn > .ja { margin: 4px 4px 0 48px; }
+.ja.shown, body[data-mode="ja"] .ja { display: block; }
+body[data-mode="ja"] .ja-toggle { display: none; }
+body[data-mode="hide"] .sentence:not(.revealed) .en { filter: blur(7px); cursor: pointer; }
 body[data-mode="hide"] .sentence:not(.revealed) .w { pointer-events: none; }
 
 .phrases { margin: 0; padding: 0; list-style: none; }

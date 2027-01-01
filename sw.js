@@ -2,12 +2,19 @@
 // 画面のファイルだけを控えておき、電波がなくてもアプリを開けるようにする。
 // 教材の控えは app.js が別のキャッシュ("episodes")で管理する。
 
-const CACHE = "shell-v2";
-const FILES = ["./", "style.css", "clip.js", "vocab.js", "app.js", "manifest.webmanifest", "icon.svg"];
+const VERSION = 3; // index.html の ?v= と同じ番号にする
+const CACHE = `shell-v${VERSION}`;
+const FILES = [
+  "./",
+  ...["style.css", "clip.js", "vocab.js", "app.js"].map((name) => `${name}?v=${VERSION}`),
+  "manifest.webmanifest",
+  "icon.svg",
+];
 
 self.addEventListener("install", (event) => {
+  const requests = FILES.map((file) => new Request(file, { cache: "reload" }));
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting())
+    caches.open(CACHE).then((cache) => cache.addAll(requests)).then(() => self.skipWaiting())
   );
 });
 
@@ -25,7 +32,8 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET" || new URL(request.url).origin !== location.origin) return;
   event.respondWith(
-    fetch(request)
+    // ブラウザが覚えている古い画面を使わず、更新がないか毎回確かめる
+    fetch(request, { cache: "no-cache" })
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();

@@ -43,6 +43,13 @@ function splitSentences(line) {
   return groups.map((g) => ({ words: g, s: g[0].s, e: g[g.length - 1].e }));
 }
 
+/** 発言の訳を文ごとに分ける。英文と数が合わなければ null。 */
+function splitJapanese(text, count) {
+  const parts = (text.match(/[^。！？!?]+[。！？!?]*[」』）)]*/g) || [])
+    .map((part) => part.trim()).filter(Boolean);
+  return parts.length === count ? parts : null;
+}
+
 /** 語句が出てくる単語に解説を結びつけ、最初に出てくる範囲を返す。 */
 function linkPhrase(item, lines) {
   const target = item.phrase.split(/\s+/).map(normalize).filter(Boolean);
@@ -76,9 +83,11 @@ function playButton(label, onClick) {
   return button;
 }
 
-function renderSentence(sentence, index) {
+/** ja はこの文の訳。shared は、文ごとに分けられなかったときの発言全体の訳の表示欄。 */
+function renderSentence(sentence, index, ja, shared) {
   const row = element("div", "sentence");
-  const text = element("p");
+  const body = element("div", "sentence-body");
+  const text = element("p", "en");
   text.lang = "en";
   for (const word of sentence.words) {
     const span = element("span", word.note ? "w phrase" : "w", word.w);
@@ -88,7 +97,14 @@ function renderSentence(sentence, index) {
   }
   // 字幕なしのときは、まずその文だけ表示する
   text.addEventListener("click", () => row.classList.add("revealed"));
-  row.append(playButton("この文を聞く", () => playSentence(index)), text);
+  body.append(text);
+  const translation = shared || element("p", "ja", ja);
+  if (!shared) body.append(translation);
+  const toggle = element("button", "ja-toggle", "訳");
+  toggle.type = "button";
+  toggle.setAttribute("aria-label", "この文の日本語訳");
+  toggle.addEventListener("click", () => translation.classList.toggle("shown"));
+  row.append(playButton("この文を聞く", () => playSentence(index)), body, toggle);
   sentence.el = row;
   return row;
 }
@@ -119,11 +135,13 @@ function renderEpisode(episode) {
       turn.append(element("div", "speaker", `${line.speaker}: ${names[line.speaker] || ""}`));
       previous = line.speaker;
     }
-    for (const sentence of sentences) {
-      turn.append(renderSentence(sentence, state.sentences.length));
+    const japanese = splitJapanese(line.ja, sentences.length);
+    const shared = japanese ? null : element("p", "ja", line.ja);
+    sentences.forEach((sentence, i) => {
+      turn.append(renderSentence(sentence, state.sentences.length, japanese?.[i], shared));
       state.sentences.push(sentence);
-    }
-    turn.append(element("p", "ja", line.ja));
+    });
+    if (shared) turn.append(shared);
     script.append(turn);
   }
 
@@ -357,7 +375,9 @@ $("word-close").addEventListener("click", closeWordPanel);
 function setMode(mode) {
   document.body.dataset.mode = mode;
   localStorage.setItem("mode", mode);
-  document.querySelectorAll(".revealed").forEach((el) => el.classList.remove("revealed"));
+  for (const name of ["revealed", "shown"]) {
+    document.querySelectorAll(`.${name}`).forEach((el) => el.classList.remove(name));
+  }
   for (const button of document.querySelectorAll("#modes button")) {
     button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
   }
@@ -555,6 +575,12 @@ const driveStore = {
   async list() {
     try {
       const { episodes } = await callDrive("list");
+      if (episodes.some((e) => !e.id)) {
+        throw Object.assign(
+          new Error("接続先のGASが古い版です。GASを「新しいバージョン」でデプロイし直すか、新しいURLで接続してください"),
+          { reconnect: true }
+        );
+      }
       localStorage.setItem("episode-list", JSON.stringify(episodes));
       return episodes;
     } catch (error) {
