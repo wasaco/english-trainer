@@ -26,6 +26,7 @@ const state = {
   selected: null,
   audioUrl: null,
   savedAt: 0,        // 最後に位置を記録した時刻
+  goTo: null,        // 開いた後に移る文(聞き取りの記録)
   loop: null,        // 本文のない教材の A–B くり返し {a, b}。b が null なら終わりを選ぶ前
 };
 
@@ -53,7 +54,13 @@ function renderSentence(sentence, hasJa) {
   body.append(text);
   if (hasJa) body.append(element("p", "ja", sentence.ja));
   const tools = element("div", "sentence-tools");
-  tools.append(textButton("Shadow", null, "shadow-open"), textButton("Show text", null, "text-toggle"));
+  const dictate = textButton("Dictate", null, "dictate-open");
+  dictate.disabled = !state.timed;
+  dictate.setAttribute("aria-pressed", "false");
+  const missedButton = textButton("Missed", null, "missed-open");
+  missedButton.setAttribute("aria-label", "Save what you could not catch");
+  tools.append(textButton("Shadow", null, "shadow-open"), dictate,
+    textButton("Show text", null, "text-toggle"), missedButton);
   body.append(tools);
 
   const toggle = textButton("JA", null, "ja-toggle");
@@ -156,7 +163,10 @@ function renderEpisode(episode) {
 
 async function openEpisode(id) {
   state.wanted = id;
-  if (state.loaded === id) return;
+  if (state.loaded === id) {
+    goToSentence();
+    return;
+  }
   unloadEpisode();
   showMessage("Loading lesson…");
   try {
@@ -177,7 +187,9 @@ async function openEpisode(id) {
     resumePosition(id);
     openTalk(id, episode);
     openDictation(id);
+    markMissed();
     showPlayTab("script");
+    goToSentence();
     updatePlayer();
     showMessage(episode.timed || !episode.sentences.length ? "" : "This lesson has no timing data, so sentences cannot be played one by one.");
     clip.samples = prepareSamples(episode, blob);
@@ -221,6 +233,7 @@ function unloadEpisode() {
 
 /** 教材の画面を離れるとき。再生と録音を止める。 */
 function leavePlay() {
+  cancelTap();
   pausePlayback();
   clip.audio.pause();
   cancelRecording();
@@ -236,6 +249,22 @@ function resumePosition(id) {
   setCurrent(sentenceAt(saved.t), false);
   requestAnimationFrame(() =>
     state.sentences[state.current].el.scrollIntoView({ block: "center" }));
+}
+
+/** 聞き取りの一覧から「Open lesson」で来たとき、その文まで移る。 */
+function goToSentence() {
+  const target = state.goTo;
+  state.goTo = null;
+  if (!target || target.episode !== state.loaded) return;
+  const sentence = findSentence(state.sentences, target);
+  if (!sentence) return;
+  showPlayTab("script");
+  closePanel();
+  if (state.timed) audio.currentTime = sentence.s;
+  setCurrent(sentence.index, false);
+  state.single = true;
+  updatePlayer();
+  requestAnimationFrame(() => sentence.el.scrollIntoView({ block: "center" }));
 }
 
 // ---------- 再生 ----------
@@ -350,6 +379,26 @@ function seekTo(time) {
   updatePlayer();
 }
 
+/**
+ * 3秒の移動。1文だけの再生中とくり返し中は、その文の中だけを動く。
+ * 文が終わって止まった後に戻ると、終わりの部分をもう一度再生する。
+ */
+function skipBy(seconds) {
+  const sentence = state.timed && state.sentences[state.current];
+  if (!sentence || !(state.single || state.repeat !== "off")) {
+    seekTo(audio.currentTime + seconds);
+    return;
+  }
+  const end = sentenceEnd(state.current);
+  const finished = audio.paused && audio.currentTime >= sentence.e - 0.1;
+  if (finished && seconds > 0) return;
+  const active = isActive();
+  clearPending();
+  audio.currentTime = clamp(Math.min(audio.currentTime, end) + seconds, sentence.s, end);
+  if (active || finished) playFromHere();
+  updatePlayer();
+}
+
 function stepSentence(step) {
   const index = Math.max(0, state.current);
   // 文の途中で「前の文」を押したら、まずその文の頭に戻る
@@ -439,6 +488,7 @@ const shown = { row: null, word: null, active: null };
 function setCurrent(index, scroll = true) {
   if (index === state.current) return;
   state.sentences[state.current]?.el.classList.remove("current");
+  if (pick.index !== null && pick.index !== index) closePanel();
   state.current = index;
   const row = state.sentences[index].el;
   row.classList.add("current");
@@ -472,9 +522,12 @@ function updatePlayer() {
   Object.assign(shown, { row, active });
 }
 
-/** 下の欄は、操作・単語・まねる のどれか1つだけを出す。 */
+/** 下の欄は、操作・単語・まねる・聞き取れなかった所 のどれか1つだけを出す。 */
 function showPanel(name) {
-  for (const panel of ["controls", "word", "shadow"]) $(`panel-${panel}`).hidden = panel !== name;
+  if (name !== "missed") endPick();
+  for (const panel of ["controls", "word", "shadow", "missed"]) {
+    $(`panel-${panel}`).hidden = panel !== name;
+  }
 }
 
 function closePanel() {
@@ -495,7 +548,8 @@ function showPlayTab(tab) {
 
 // ---------- 単語 ----------
 
-function selectWord(word, sentenceIndex) {
+function selectWord(word, sentenceIndex, sound = true) {
+  pausePlayback();
   state.selected?.word.el.classList.remove("selected");
   state.selected = { word, sentenceIndex };
   word.el.classList.add("selected");
@@ -506,7 +560,7 @@ function selectWord(word, sentenceIndex) {
   }
   showPanel("word");
   state.sentences[sentenceIndex].el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  if (state.timed) preview(word, state.rate);
+  if (sound && state.timed) preview(word, state.rate);
 }
 
 $("word-play").addEventListener("click", () => preview(state.selected.word, state.rate));
@@ -517,11 +571,98 @@ for (const button of document.querySelectorAll(".panel-close")) {
   button.addEventListener("click", closePanel);
 }
 
-// 本文のタップ。単語ごとではなく、まとめて1か所で受ける
+// ---------- 本文のタップ ----------
+// 1回のタップは文の再生、長押しとダブルタップは単語。単語ごとではなく、まとめて1か所で受ける
+
+const LONG_PRESS = 450;  // 長押しとみなす時間(ミリ秒)
+const DOUBLE_TAP = 250;  // 2回目のタップを待つ時間(ミリ秒)
+const PRESS_MOVE = 10;   // 指がこれより動いたら、スクロールとみなす(px)
+
+// timer: 2回目を待っている1回目のタップ。press: 長押しの待ち時間。held: 長押しで選んだ単語
+const tap = { timer: null, index: -1, word: null, press: null, held: null, x: 0, y: 0, touch: false };
+
+function cancelTap() {
+  clearTimeout(tap.timer);
+  clearTimeout(tap.press);
+  tap.timer = null;
+  tap.press = null;
+}
+
+function wordAt(target, index) {
+  const span = target.closest(".w");
+  return (span && state.sentences[index].words.find((w) => w.el === span)) || null;
+}
+
+const isBlurred = (row) => state.mode === "hide" && !isRevealed(row);
+
+function tapText(row, index, event) {
+  const word = wordAt(event.target, index);
+  const second = (tap.timer !== null && tap.index === index) || event.detail === 2;
+  const target = word || (tap.index === index ? tap.word : null); // 2回目が単語のすき間でも選べる
+  cancelTap();
+  if (isBlurred(row)) {
+    revealText(row, true);
+  } else if (pick.index === index) {
+    if (word) pickWord(state.sentences[index].words.indexOf(word));
+  } else if (second && target) {
+    getSelection().removeAllRanges(); // PC のダブルクリックで付く文字の選択を消す
+    selectWord(target, index);
+  } else {
+    Object.assign(tap, { index, word });
+    tap.timer = setTimeout(() => {
+      tap.timer = null;
+      if (state.timed) toggleSentence(index);
+    }, DOUBLE_TAP);
+  }
+}
+
+$("script").addEventListener("pointerdown", (event) => {
+  clearTimeout(tap.press);
+  Object.assign(tap, {
+    press: null, held: null, x: event.clientX, y: event.clientY, touch: event.pointerType !== "mouse",
+  });
+  const row = event.target.closest(".en")?.closest(".sentence");
+  if (!row || !event.isPrimary || event.button !== 0 || isBlurred(row)) return;
+  const index = Number(row.dataset.index);
+  const word = wordAt(event.target, index);
+  if (!word || pick.index === index) return;
+  tap.press = setTimeout(() => {
+    cancelTap();
+    tap.held = word;
+    selectWord(word, index, false);
+  }, LONG_PRESS);
+});
+window.addEventListener("pointermove", (event) => {
+  if (tap.press && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > PRESS_MOVE) {
+    clearTimeout(tap.press);
+    tap.press = null;
+  }
+});
+for (const type of ["pointerup", "pointercancel"]) {
+  window.addEventListener(type, () => {
+    clearTimeout(tap.press);
+    tap.press = null;
+    // iPhone は指を離す前の再生を許さないことがあるので、離したときに鳴らす
+    if (tap.held && state.timed && state.selected?.word === tap.held) preview(tap.held, state.rate);
+  });
+}
+$("script").addEventListener("contextmenu", (event) => {
+  if (tap.touch && event.target.closest(".en")) event.preventDefault();
+});
+
 $("script").addEventListener("click", (event) => {
+  if (tap.held) { // 長押しの後に届くタップ
+    tap.held = null;
+    return;
+  }
   const row = event.target.closest(".sentence");
   if (!row) return;
   const index = Number(row.dataset.index);
+  if (event.target.closest(".en")) {
+    tapText(row, index, event);
+    return;
+  }
+  cancelTap();
   if (event.target.closest(".row-play")) {
     toggleSentence(index);
   } else if (event.target.closest(".ja-toggle")) {
@@ -529,18 +670,12 @@ $("script").addEventListener("click", (event) => {
     ja.classList.toggle("shown");
   } else if (event.target.closest(".shadow-open")) {
     openShadow(index);
+  } else if (event.target.closest(".dictate-open")) {
+    toggleDictation(index);
+  } else if (event.target.closest(".missed-open")) {
+    openPick(index);
   } else if (event.target.closest(".text-toggle")) {
     revealText(row, !isRevealed(row));
-  } else if (event.target.closest(".en")) {
-    if (state.mode === "hide" && !isRevealed(row)) {
-      revealText(row, true);
-      return;
-    }
-    // 最初のタップで文を再生し、今いる文では単語を選べる
-    const span = event.target.closest(".w");
-    const word = span && state.sentences[index].words.find((w) => w.el === span);
-    if (word && (index === state.current || !state.timed)) selectWord(word, index);
-    else if (state.timed) toggleSentence(index);
   }
 });
 
@@ -559,6 +694,7 @@ function setMode(mode) {
   document.querySelectorAll(".shown").forEach((el) => el.classList.remove("shown"));
   press(option("mode"), "value", mode);
   optionButton("mode").textContent = MODE_NAMES[mode];
+  dictation.open = false;
   placeDictation();
 }
 
@@ -607,8 +743,8 @@ $("play-tabs").addEventListener("click", (event) => {
 $("play").addEventListener("click", togglePlay);
 $("prev").addEventListener("click", () => stepSentence(-1));
 $("next").addEventListener("click", () => stepSentence(1));
-$("back").addEventListener("click", () => seekTo(audio.currentTime - 3));
-$("forward").addEventListener("click", () => seekTo(audio.currentTime + 3));
+$("back").addEventListener("click", () => skipBy(-3));
+$("forward").addEventListener("click", () => skipBy(3));
 $("back15").addEventListener("click", () => seekTo(audio.currentTime - 15));
 $("forward15").addEventListener("click", () => seekTo(audio.currentTime + 15));
 $("loop").addEventListener("click", stepLoop);
@@ -623,8 +759,8 @@ document.addEventListener("keydown", (event) => {
   if (event.target.matches("input, select, textarea") && !slider) return;
   const actions = {
     " ": togglePlay,
-    ArrowLeft: () => seekTo(audio.currentTime - 3),
-    ArrowRight: () => seekTo(audio.currentTime + 3),
+    ArrowLeft: () => skipBy(-3),
+    ArrowRight: () => skipBy(3),
     ArrowUp: () => setRate(state.rate + 0.05),
     ArrowDown: () => setRate(state.rate - 0.05),
     Escape: closePanel,

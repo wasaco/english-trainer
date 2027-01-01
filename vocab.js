@@ -324,7 +324,7 @@ function renderVocab() {
   ];
   if (!total) {
     top.push(element("p", "muted",
-      "Play a sentence in a lesson, tap a word, then choose \"Add to words\"."));
+      "In a lesson, press and hold a word (or double-tap it), then choose \"Add to words\"."));
   }
   if (due) top.push(textButton("Start review", () => { location.hash = "#/review"; }, "primary wide"));
   if (total) {

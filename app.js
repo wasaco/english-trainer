@@ -15,7 +15,7 @@ function showError(what, error) {
 // ---------- 画面の切り替え ----------
 // アドレスの # で切り替えるので、スマホの「戻る」がそのまま使える。
 
-const MENU_SCREENS = ["home", "vocab", "progress", "settings"];
+const MENU_SCREENS = ["home", "vocab", "listening", "progress", "settings"];
 const screenNow = { name: null, homeScroll: 0 };
 
 function route() {
@@ -34,12 +34,14 @@ function route() {
     speechSynthesis.cancel();
     syncVocab();
   }
+  if (screenNow.name === "listening") leaveListening();
   screenNow.name = screen;
   showMessage("");
   for (const el of document.querySelectorAll(".screen")) el.hidden = el.id !== `screen-${screen}`;
   $("menu").hidden = !MENU_SCREENS.includes(screen);
+  const menu = screen === "listening" ? "vocab" : screen; // 単語帳の中の切り替えなので
   for (const link of document.querySelectorAll("#menu a")) {
-    if (link.dataset.screen === screen) link.setAttribute("aria-current", "page");
+    if (link.dataset.screen === menu) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   $("player").hidden = screen !== "play" || state.loaded !== decodeURIComponent(id)
@@ -49,6 +51,7 @@ function route() {
   if (screen === "home") renderHome();
   if (screen === "play") openEpisode(decodeURIComponent(id));
   if (screen === "vocab") renderVocab();
+  if (screen === "listening") renderListening();
   if (screen === "review") startReview(name === "practice");
   if (screen === "vocab" || screen === "review") fillExamples();
   if (screen === "settings") loadSettings();
@@ -59,6 +62,9 @@ function route() {
 }
 
 window.addEventListener("hashchange", route);
+for (const button of document.querySelectorAll("[data-go]")) {
+  button.addEventListener("click", () => location.replace(button.dataset.go));
+}
 
 // 直接この画面を開いたときは戻る先がないので、行き先を決めておく
 $("play-back").addEventListener("click", () => { location.hash = "#/"; });
@@ -181,6 +187,7 @@ $("connect-form").addEventListener("submit", async (event) => {
   $("connect").close();
   await loadList();
   await syncVocab();
+  syncMissed();
   syncActivity();
   route();
 });
@@ -192,10 +199,12 @@ setRate(Number(localStorage.getItem("rate")) || 1);
 setRepeat("off");
 setTextSize(localStorage.getItem("size") || "1");
 initVocab();
+initMissed();
 if (!LOCAL && "serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch((error) => console.warn(error));
 }
 route();
 if (screenNow.name !== "play") loadList();
 syncVocab();
+syncMissed();
 syncActivity();

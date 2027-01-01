@@ -54,6 +54,7 @@ const localStore = {
   },
   // PC だけのモードでは、単語帳はこのブラウザの中だけに保存する
   syncVocab: async (cards) => cards,
+  syncMissed: async (items) => items,
   explain: needDrive,
   examples: needDrive,
   getSpeaking: async () => [],
@@ -136,6 +137,7 @@ const driveStore = {
   },
   putSettings: (settings) => callDrive("putSettings", { settings }),
   syncVocab: async (cards) => (await callDrive("syncVocab", { cards })).cards,
+  syncMissed: async (items) => (await callDrive("syncMissed", { items })).items,
   explain: async (word, sentence) => (await callDrive("explain", { word, sentence })).item,
   examples: async (cards) => (await callDrive("examples", { cards })).items,
   getSpeaking: async (episodeId) => (await callDrive("getSpeaking", { episodeId })).attempts,

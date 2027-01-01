@@ -212,13 +212,19 @@ body[data-size="4"] { --script-size: 1.9rem; }
 .en { margin: 0; padding-top: 6px; font-size: var(--script-size); line-height: 1.65; cursor: pointer; }
 .w { padding: 2px 1px; border-radius: 4px; }
 .w.phrase { border-bottom: 2px dotted var(--accent); }
-.current .w:hover { background: var(--line); }
+@media (hover: hover) { .w:hover { background: var(--line); } }
+/* 長押しで単語を選ぶので、スマホでは文字の選択とメニューを出さない */
+.en { touch-action: manipulation; -webkit-touch-callout: none; }
+@media (pointer: coarse) { .en { -webkit-user-select: none; user-select: none; } }
+.w.hard { text-decoration: underline wavy var(--danger) 1px; text-underline-offset: 4px; }
+.w.picked { background: var(--accent); color: var(--on-accent); }
 .w.selected { outline: 2px solid var(--accent); }
 .w.now { background: var(--word); }
-.sentence-tools { display: none; gap: 8px; margin: 6px 0 2px; }
+.sentence-tools { display: none; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
 .sentence-tools button { min-height: 40px; font-size: .85rem; color: var(--accent); }
+.sentence-tools button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .current .sentence-tools { display: flex; }
-body:not([data-mode="hide"]) .sentence-tools .text-toggle { display: none; }
+body:not([data-mode="hide"]) .sentence-tools :is(.text-toggle, .dictate-open) { display: none; }
 
 /* 訳は「英語＋訳」では全部、それ以外では「訳」を押した文だけ表示する */
 .ja { display: none; margin: 2px 0 4px; color: var(--muted); font-size: calc(var(--script-size) * .82); }
@@ -260,7 +266,7 @@ body[data-mode="hide"] .sentence:not(.revealed) .en { filter: blur(7px); }
 
 .panel-head { display: flex; justify-content: space-between; align-items: center; font-size: 1.2rem; }
 .panel-head .icon { border-color: transparent; background: none; }
-#word-note, #shadow-status { margin: 2px 0 10px; font-size: .95rem; }
+#word-note, #shadow-status, #missed-status { margin: 2px 0 10px; font-size: .95rem; }
 #word-note:empty { display: none; }
 
 /* ---------- 話す ---------- */
@@ -294,6 +300,17 @@ summary { min-height: 32px; cursor: pointer; }
 .grades button { padding: 10px 2px; line-height: 1.3; }
 .grades small { display: block; color: var(--muted); }
 #review .actions { margin-top: 20px; }
+
+/* ---------- 聞き取りの記録 ---------- */
+
+.switch { margin-bottom: 16px; }
+.missed-head { display: flex; gap: 10px; align-items: center; }
+.missed-head > div { flex: 1; min-width: 0; }
+.missed-head p { margin: 0; }
+.missed-text { margin: 8px 0; }
+.missed-text mark { padding: 0 2px; border-radius: 4px; background: var(--word); color: inherit; }
+#listening .actions { margin-top: 8px; }
+#listening .actions button { flex: 0 1 auto; padding-inline: 12px; font-size: .9rem; }
 
 /* ---------- ディクテーション ---------- */
 

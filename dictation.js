@@ -1,5 +1,5 @@
 "use strict";
-// ディクテーション。「No text」のとき、今いる文の下に入力欄を出し、答え合わせをする。
+// ディクテーション。「No text」で「Dictate」を押すと、今いる文の下に入力欄を出し、答え合わせをする。
 
 const KEEP_ATTEMPTS = 5;  // 1文につき残す回答の数(gas/Code.gs とそろえる)
 const SEND_EVERY = 5;     // 回答がこの数たまるごとに保存先へ送る
@@ -7,7 +7,7 @@ const SEND_EVERY = 5;     // 回答がこの数たまるごとに保存先へ送
 // records: { 文のID: [{ text, en, correct, total, at }] } 古い順
 // unsent: まだ保存先に届いていない回答。端末に控えておく
 const dictation = {
-  episodeId: null, records: {}, box: null, drafts: new Map(), error: "",
+  episodeId: null, records: {}, open: false, box: null, drafts: new Map(), error: "",
   unsent: readLocal("dictation-unsent", []),
 };
 
@@ -83,7 +83,7 @@ function gradeDictation(words, typed) {
     }
     if (w < words.length) parts.push({ kind: missed.has(w) ? "miss" : "ok", text: words[w] });
   }
-  return { parts, correct: words.length - missed.size, total: words.length };
+  return { parts, missed: [...missed], correct: words.length - missed.size, total: words.length };
 }
 
 const percent = ({ correct, total }) => (total ? Math.round((correct / total) * 100) : 0);
@@ -102,7 +102,7 @@ function addAttempt(records, { sentence, ...attempt }) {
 const unsentOf = (episodeId) => dictation.unsent.filter((a) => a.episodeId === episodeId);
 
 async function openDictation(episodeId) {
-  Object.assign(dictation, { episodeId, records: {}, error: "" });
+  Object.assign(dictation, { episodeId, records: {}, open: false, error: "" });
   dictation.drafts.clear();
   dictation.box?.el.remove();
   dictation.box = null;
@@ -140,13 +140,28 @@ async function syncDictation(always = false) {
 
 // ---------- 表示 ----------
 
-const dictationOn = () => state.mode === "hide" && state.timed && state.sentences.length > 0;
+const canDictate = () => state.mode === "hide" && state.timed && state.sentences.length > 0;
+const dictationOn = () => dictation.open && canDictate();
+
+/** 「Dictate」を押したとき。開いた後は、文を移っても開いたままにする。 */
+function toggleDictation(index) {
+  dictation.open = !dictation.open;
+  if (!dictation.open) {
+    placeDictation();
+    return;
+  }
+  closePanel();
+  playSentence(index);
+  placeDictation(); // 同じ文のままだと、playSentence の中では呼ばれない
+  dictation.box?.input.focus({ preventScroll: true });
+}
 
 function renderDictationSummary() {
   const el = $("dictation-summary");
-  el.hidden = !dictationOn();
+  el.hidden = !canDictate();
   if (el.hidden) return;
   const latest = state.sentences.map((s) => attemptsOf(s).at(-1)).filter(Boolean);
+  el.hidden = !dictation.open && !latest.length;
   const sum = latest.reduce((t, a) => ({ correct: t.correct + a.correct, total: t.total + a.total }),
     { correct: 0, total: 0 });
   const text = latest.length
@@ -158,19 +173,16 @@ function renderDictationSummary() {
   }
 }
 
-/** 入力欄を今いる文の下に置く。「No text」以外では片付ける。 */
+/** 入力欄を今いる文の下に置く。開いていないときは片付ける。 */
 function placeDictation() {
   renderDictationSummary();
   const sentence = state.sentences[state.current];
+  sentence?.el.querySelector(".dictate-open").setAttribute("aria-pressed", String(dictationOn()));
   if (dictation.box && (dictation.box.sentence !== sentence || !dictationOn())) {
     dictation.box.el.remove();
     dictation.box = null;
   }
-  if (!dictationOn() || dictation.box) return;
-  if (!sentence) {
-    setCurrent(0, false); // この中で、もう一度ここに来る
-    return;
-  }
+  if (!dictationOn() || dictation.box || !sentence) return;
   const el = element("div", "dictation");
   const input = element("textarea");
   input.rows = 2;
@@ -184,6 +196,8 @@ function placeDictation() {
   el.append(input, actions, result);
   dictation.box = { el, input, actions, result, sentence, typed: () => input.value.trim() };
 
+  // ボタンを押しても入力欄から離れず、スマホのキーボードが閉じないようにする
+  actions.addEventListener("mousedown", (event) => event.preventDefault());
   input.addEventListener("input", () => dictation.drafts.set(sentence.id, input.value));
   // 打っている途中で次の文へ進まないよう、この文の終わりで止める
   input.addEventListener("focus", () => {
@@ -209,6 +223,7 @@ function showDictationInput() {
   input.hidden = false;
   actions.replaceChildren(
     textButton("Replay", () => playSentence(sentence.index)),
+    textButton("−3 s", () => skipBy(-3)),
     textButton("Check", checkDictation, "primary")
   );
   renderLastAttempt();
@@ -260,6 +275,9 @@ function checkDictation() {
     }, "primary")])
   );
   result.replaceChildren(...dictationResult(graded, text, previous));
+  if (graded.missed.length) {
+    result.querySelector(".dictation-diff").after(saveMissedButton(sentence, graded.missed));
+  }
   result.scrollIntoView({ block: "nearest", behavior: "smooth" });
   renderDictationSummary();
 }
