@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Daily English Trainer</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0b6b62">
+  <meta name="apple-mobile-web-app-title" content="English">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <select id="episodes" aria-label="教材を選ぶ"></select>
+    <button id="open-settings" type="button">設定</button>
+  </header>
+
+  <main>
+    <p id="message" role="status"></p>
+    <h1 id="title"></h1>
+    <p id="summary"></p>
+    <div id="modes" class="segmented" role="group" aria-label="字幕">
+      <button type="button" data-mode="hide">字幕なし</button>
+      <button type="button" data-mode="en">英語</button>
+      <button type="button" data-mode="ja">英語＋日本語</button>
+    </div>
+    <div id="script"></div>
+    <section id="glossary-section" hidden>
+      <h2>語句</h2>
+      <ul id="glossary"></ul>
+    </section>
+    <section id="speaking-section" hidden>
+      <h2>話してみよう</h2>
+      <p id="speaking" lang="en"></p>
+    </section>
+  </main>
+
+  <footer id="player" hidden>
+    <div id="word-panel" hidden>
+      <div class="word-head">
+        <strong id="word-text" lang="en"></strong>
+        <button id="word-close" type="button" aria-label="閉じる">✕</button>
+      </div>
+      <p id="word-note"></p>
+      <div class="word-actions">
+        <button id="word-play" type="button">もう一度</button>
+        <button id="word-slow" type="button">ゆっくり</button>
+        <button id="word-phrase" type="button">語句を聞く</button>
+        <button id="word-sentence"type="button">この文を聞く</button>
+        <button id="word-from" type="button">ここから再生</button>
+      </div>
+    </div>
+
+    <div class="seek">
+      <span id="now">0:00</span>
+      <input id="seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="再生位置">
+      <span id="total">0:00</span>
+    </div>
+
+    <div class="transport">
+      <button id="prev" type="button">前の文</button>
+      <button id="back" type="button">−3秒</button>
+      <button id="play" type="button" aria-label="再生">▶</button>
+      <button id="forward" type="button">＋3秒</button>
+      <button id="next" type="button">次の文</button>
+    </div>
+
+    <div class="options">
+      <label class="speed">速さ <output id="rate-text">1.00</output>
+        <input id="rate" type="range" min="0.5" max="1.5" step="0.05" value="1">
+      </label>
+      <label>くり返し
+        <select id="repeat">
+          <option value="off">しない</option>
+          <option value="one">1文</option>
+          <option value="gap">1文＋まねる間</option>
+        </select>
+      </label>
+      <span id="status" role="status"></span>
+    </div>
+  </footer>
+
+  <dialog id="connect">
+    <form id="connect-form">
+      <h2>Google Driveにつなぐ</h2>
+      <p>GASのURLと合言葉を、両方まとめて貼り付けてください。順番は問いません。</p>
+      <label>接続情報
+        <textarea id="connect-text" rows="5" required autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+      </label>
+      <p class="hint">この端末のブラウザの中だけに保存します。</p>
+      <p id="connect-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="connect-cancel" type="button">やめる</button>
+        <button id="connect-save" type="submit" class="primary">つなぐ</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings">
+    <form id="settings-form">
+      <h2>次に作る教材の設定</h2>
+      <label>難しさ
+        <select id="set-level">
+          <option value="A2">A2 やさしい</option>
+          <option value="B1">B1 少しやさしい</option>
+          <option value="B2">B2 標準</option>
+          <option value="C1">C1 難しい</option>
+          <option value="C2">C2 とても難しい</option>
+        </select>
+      </label>
+      <label>長さ（分）
+        <input id="set-minutes" type="number" min="1" max="5" step="0.5" required>
+      </label>
+      <fieldset>
+        <legend>テーマと出番の比率（0で休み）</legend>
+        <div id="set-topics"></div>
+        <button id="add-topic" type="button">テーマを追加</button>
+      </fieldset>
+      <label>要望
+        <textarea id="set-note" rows="2"></textarea>
+      </label>
+      <label>避けたい話題（1行に1つ）
+        <textarea id="set-avoid" rows="2"></textarea>
+      </label>
+      <p class="hint">内容はGemini APIに送られます。未発表の企画や実験データは書かないでください。</p>
+      <p id="settings-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="reconnect" type="button">接続を変える</button>
+        <button id="settings-cancel"type="button">やめる</button>
+        <button type="submit" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
