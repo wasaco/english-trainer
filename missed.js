@@ -150,7 +150,7 @@ function renderPick() {
   $("missed-status").textContent = pick.message
     || (pick.busy ? "Looking up the meaning…"
       : pick.from !== null && !hidden ? words.map((w) => w.w).join(" ")
-        : hidden ? "This saves the whole sentence. To choose a part, show the text with the eye icon first."
+        : hidden ? "This saves the whole sentence. To choose a part, hold the sentence to show its text first."
           : "This saves the whole sentence. To save a part, tap its first and last words.");
 
   const range = { s: words[0].s, e: words[words.length - 1].e };

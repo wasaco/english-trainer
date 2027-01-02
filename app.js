@@ -131,6 +131,7 @@ $("set-daily").addEventListener("change", (event) => {
 $("set-slow").addEventListener("input", (event) => {
   setPref("slow", Number(event.target.value));
   showPrefs();
+  showSlowRates();
 });
 showPrefs();
 

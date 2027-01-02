@@ -17,6 +17,7 @@ const state = {
   timed: false,      // 文と単語の時刻があるか
   current: -1,       // 今いる文
   single: false,     // 1文だけの再生か
+  slow: false,       // 今の文を Slow で再生しているか
   rate: 1,
   mode: "en",
   repeat: "off",
@@ -46,6 +47,11 @@ function renderSentence(sentence, hasJa) {
   const play = textButton(PLAY_ICON, null, "row-play");
   play.disabled = !state.timed;
   play.setAttribute("aria-label", "Play this sentence");
+  const slow = textButton("", null, "row-slow");
+  slow.disabled = !state.timed;
+  slow.title = "Play slowly. Hold to change the speed";
+  const side = element("div", "sentence-side");
+  side.append(play, slow);
 
   const body = element("div", "sentence-body");
   const text = english("p", "en");
@@ -65,7 +71,7 @@ function renderSentence(sentence, hasJa) {
 
   const toggle = textButton("JA", null, "ja-toggle");
   toggle.setAttribute("aria-label", "Japanese translation");
-  row.append(play, body, toggle);
+  row.append(side, body, toggle);
   sentence.el = row;
   return row;
 }
@@ -80,6 +86,64 @@ function revealText(row, show) {
   const inPanel = document.querySelector("#shadow-actions .text-toggle");
   if (inPanel && row === state.sentences[shadow.index]?.el) inPanel.textContent = label;
   if (pick.index === Number(row.dataset.index)) renderPick();
+}
+
+// ---------- Slow の速さ ----------
+
+const SLOW_SPEEDS = [0.5, 0.6, 0.7, 0.8, 0.9];
+
+const slowOf = (sentence) => slowRate(state.loaded, sentence.id);
+const currentRate = () =>
+  (state.slow && state.sentences[state.current] ? slowOf(state.sentences[state.current]) : state.rate);
+
+/** 文の Slow ボタンに、その文の速さを出す。 */
+function showSlowRate(sentence) {
+  const button = sentence.el.querySelector(".row-slow");
+  const rate = slowOf(sentence);
+  button.textContent = `${rate}×`;
+  button.setAttribute("aria-label", `Play slowly (${rate}×)`);
+}
+
+/** すべての文の数字を出し直す。再生中の文は ❚❚ のままにする。 */
+function showSlowRates() {
+  state.sentences.forEach(showSlowRate);
+  shown.active = null;
+  if (state.loaded) updatePlayer();
+}
+
+/** 選べる速さ。設定が途中の値なら、いちばん近い数字と入れ替える。 */
+function slowChoices() {
+  if (SLOW_SPEEDS.includes(prefs.slow)) return SLOW_SPEEDS;
+  const gap = (rate) => Math.abs(rate - prefs.slow);
+  const near = SLOW_SPEEDS.reduce((a, b) => (gap(b) < gap(a) ? b : a));
+  return SLOW_SPEEDS.map((rate) => (rate === near ? prefs.slow : rate));
+}
+
+function closeSpeeds() {
+  const open = document.querySelector(".speed-tools");
+  open?.closest(".sentence").classList.remove("choosing");
+  open?.remove();
+  return Boolean(open);
+}
+
+/** 文の下のアイコンの列を、速さの列に入れ替える。開いていれば閉じる。 */
+function toggleSpeeds(sentence) {
+  if (closeSpeeds()) return;
+  const list = element("div", "speed-tools");
+  list.setAttribute("role", "group");
+  list.setAttribute("aria-label", "Slow speed for this sentence");
+  for (const rate of slowChoices()) {
+    const button = textButton(String(rate), () => {
+      setSlowRate(state.loaded, sentence.id, rate);
+      closeSpeeds();
+      showSlowRates();
+      playSentence(sentence.index, true, true);
+    });
+    button.setAttribute("aria-pressed", String(rate === slowOf(sentence)));
+    list.append(button);
+  }
+  sentence.el.classList.add("choosing");
+  sentence.el.querySelector(".sentence-tools").after(list);
 }
 
 function renderScript(episode) {
@@ -223,6 +287,7 @@ function renderEpisode(episode) {
   state.sentences = episode.sentences;
   state.current = -1;
   state.single = false;
+  state.slow = false;
   state.selected = null;
   const ranges = episode.glossary.map((item) =>
     linkPhrase(item, episode.lines.map((line) => line.sentences.flatMap((s) => s.words))));
@@ -268,6 +333,7 @@ async function openEpisode(id) {
     $("source").textContent = episodeInfo(entry);
     state.loaded = id;
     loadHeard(id);
+    showSlowRates();
     resumePosition(id);
     openTalk(id, episode);
     openDictation(id);
@@ -400,8 +466,8 @@ function stopAtEnd(index) {
       const { s, e } = state.sentences[index];
       const gap = state.repeat === "gap";
       if (gap) $("status").textContent = "Your turn";
-      state.gapTimer = setTimeout(() => playSentence(index, state.single),
-        gap ? ((e - s) / state.rate) * 1200 + 500 : 400);
+      state.gapTimer = setTimeout(() => playSentence(index, state.single, state.slow),
+        gap ? ((e - s) / currentRate()) * 1200 + 500 : 400);
     }
     savePosition();
     updatePlayer();
@@ -415,15 +481,16 @@ function playFromHere() {
   if (state.timed && (state.single || state.repeat !== "off")) {
     stopAtEnd(Math.max(0, state.current));
   }
-  audio.playbackRate = state.rate;
+  audio.playbackRate = currentRate();
   audio.play().catch(reportPlayError);
   updatePlayer();
 }
 
-function playSentence(index, single = true) {
+function playSentence(index, single = true, slow = false) {
   state.single = single;
   audio.currentTime = state.sentences[index].s;
   setCurrent(index);
+  state.slow = slow; // setCurrent は、文が変わると普通の速さに戻すので、その後に決める
   playFromHere();
 }
 
@@ -434,11 +501,18 @@ function midSentence() {
     && audio.currentTime > sentence.s + 0.1 && audio.currentTime < sentence.e - 0.1;
 }
 
-/** 文の ▶ や文そのものを押したとき。再生中なら止め、途中なら続き、それ以外は頭から。 */
-function toggleSentence(index) {
-  if (index === state.current && isActive()) pausePlayback();
-  else if (index === state.current && state.single && midSentence()) playFromHere();
-  else playSentence(index);
+/**
+ * 文を再生・停止する。再生中なら止め、途中なら続き、それ以外は頭から。
+ * ▶ と Slow のボタンは slow を渡し、今と違う速さなら頭から聞き直す。
+ * 文そのもののタップは slow を渡さず、どちらの速さでも止める。再開は普通の速さ。
+ */
+function toggleSentence(index, slow = null) {
+  const here = index === state.current && (slow === null || slow === state.slow);
+  if (here && isActive()) pausePlayback();
+  else if (here && state.single && midSentence()) {
+    state.slow = Boolean(slow);
+    playFromHere();
+  } else playSentence(index, true, Boolean(slow));
 }
 
 /** 下の大きな ▶。1文の途中で止めていたときは、その文の続きだけを再生する。 */
@@ -447,6 +521,7 @@ function togglePlay() {
     pausePlayback();
     return;
   }
+  state.slow = false;
   if (!(state.single && midSentence())) state.single = false;
   if (audio.ended || audio.currentTime >= state.duration - 0.1) {
     audio.currentTime = 0;
@@ -577,7 +652,7 @@ audio.addEventListener("loadedmetadata", () => showDuration(audio.duration));
 
 // ---------- 表示の更新 ----------
 
-const shown = { row: null, word: null, active: null };
+const shown = { row: null, word: null, active: null, slow: false };
 
 function setCurrent(index, scroll = true) {
   if (index === state.current) return;
@@ -592,7 +667,9 @@ function setCurrent(index, scroll = true) {
     openPart(part);
   }
   state.current = index;
-  const row = state.sentences[index].el;
+  state.slow = false;
+  closeSpeeds();
+  const row =state.sentences[index].el;
   row.classList.add("current");
   placeDictation();
   if (scroll) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -616,12 +693,17 @@ function updatePlayer() {
   highlightWord();
   const active = isActive();
   const row = active ? state.sentences[state.current]?.el || null : null;
-  if (row === shown.row && active === shown.active) return;
-  if (shown.row) shown.row.querySelector(".row-play").textContent = PLAY_ICON;
-  if (row) row.querySelector(".row-play").textContent = PAUSE_ICON;
+  const { slow } = state;
+  if (row === shown.row && active === shown.active && slow === shown.slow) return;
+  if (shown.row) {
+    shown.row.querySelector(".row-play").textContent = PLAY_ICON;
+    const before = state.sentences[Number(shown.row.dataset.index)];
+    if (before?.el === shown.row) showSlowRate(before); // 前の教材の行なら、もう画面にない
+  }
+  if (row) row.querySelector(slow ? ".row-slow" : ".row-play").textContent = PAUSE_ICON;
   $("play").textContent = active ? PAUSE_ICON : PLAY_ICON;
   $("play").setAttribute("aria-label", active ? "Pause" : "Play from here");
-  Object.assign(shown, { row, active });
+  Object.assign(shown, { row, active, slow });
 }
 
 /** 下の欄は、操作・単語・まねる・聞き取れなかった所 のどれか1つだけを出す。 */
@@ -674,13 +756,14 @@ for (const button of document.querySelectorAll(".panel-close")) {
 }
 
 // ---------- 本文のタップ ----------
-// タップは文の再生、長押しは単語。単語ごとではなく、まとめて1か所で受ける
+// タップは文の再生。長押しは「No text」なら英文の表示・非表示、ほかは単語。
+// Slow のボタンの長押しは速さの選択。文や単語ごとではなく、まとめて1か所で受ける
 
 const LONG_PRESS = 450;  // 長押しとみなす時間(ミリ秒)
 const PRESS_MOVE = 10;   // 指がこれより動いたら、スクロールとみなす(px)
 
-// press: 長押しの待ち時間。held: 長押しで選んだ単語
-const tap = { press: null, held: null, x: 0, y: 0, touch: false };
+// press: 長押しの待ち時間。done: 長押しが済んだか。held: 長押しで選んだ単語
+const tap = { press: null, done: false, held: null, x: 0, y: 0, touch: false };
 
 function cancelTap() {
   clearTimeout(tap.press);
@@ -706,21 +789,36 @@ function tapText(row, index, event) {
   }
 }
 
+/** 押した場所で、長押ししたときにすること。なければ null。 */
+function holdAction(target) {
+  const row = target.closest(".sentence");
+  if (!row) return null;
+  const index = Number(row.dataset.index);
+  const slow = target.closest(".row-slow");
+  if (slow) return slow.disabled ? null : () => toggleSpeeds(state.sentences[index]);
+  if (!target.closest(".en")) return null;
+  if (state.mode === "hide") return () => revealText(row, !isRevealed(row));
+  const word = wordAt(target, index);
+  if (!word || pick.index === index) return null;
+  return () => {
+    tap.held = word;
+    selectWord(word, index, false);
+  };
+}
+
 $("script").addEventListener("pointerdown", (event) => {
   clearTimeout(tap.press);
   Object.assign(tap, {
-    press: null, held: null, x: event.clientX, y: event.clientY, touch: event.pointerType !== "mouse",
+    press: null, done: false, held: null,
+    x: event.clientX, y: event.clientY, touch: event.pointerType !== "mouse",
   });
-  const row = event.target.closest(".en")?.closest(".sentence");
-  if (!row || !event.isPrimary || event.button !== 0 || isBlurred(row)) return;
-  const index = Number(row.dataset.index);
-  const word = wordAt(event.target, index);
-  if (!word || pick.index === index) return;
+  const action = event.isPrimary && event.button === 0 ? holdAction(event.target) : null;
+  if (!action) return;
   tap.press = setTimeout(() => {
     cancelTap();
-    tap.held = word;
+    tap.done = true;
     getSelection().removeAllRanges(); // PC で指している間に付いた文字の選択を消す
-    selectWord(word, index, false);
+    action();
   }, LONG_PRESS);
 });
 window.addEventListener("pointermove", (event) => {
@@ -738,12 +836,12 @@ for (const type of ["pointerup", "pointercancel"]) {
   });
 }
 $("script").addEventListener("contextmenu", (event) => {
-  if (tap.touch && event.target.closest(".en")) event.preventDefault();
+  if (tap.touch && event.target.closest(".en, .row-slow")) event.preventDefault();
 });
 
 $("script").addEventListener("click", (event) => {
-  if (tap.held) { // 長押しの後に届くタップ
-    tap.held = null;
+  if (tap.done) { // 長押しの後に届くタップ
+    tap.done = false;
     return;
   }
   const row = event.target.closest(".sentence");
@@ -755,7 +853,9 @@ $("script").addEventListener("click", (event) => {
   }
   cancelTap();
   if (event.target.closest(".row-play")) {
-    toggleSentence(index);
+    toggleSentence(index, false);
+  } else if (event.target.closest(".row-slow")) {
+    if (!closeSpeeds()) toggleSentence(index, true);
   } else if (event.target.closest(".ja-toggle")) {
     const ja = row.querySelector(".ja") || row.parentElement.querySelector(":scope > .ja");
     ja.classList.toggle("shown");
@@ -795,7 +895,7 @@ function setRate(rate) {
   $("rate-text").textContent = `${state.rate.toFixed(2)}×`;
   optionButton("rate").textContent = `${state.rate.toFixed(2)}×`;
   localStorage.setItem("rate", state.rate);
-  audio.playbackRate = state.rate;
+  audio.playbackRate = currentRate();
 }
 
 function setRepeat(repeat) {

@@ -18,6 +18,19 @@ function setPref(name, value) {
   writeLocal("prefs", prefs);
 }
 
+// 文ごとに選んだ「Slow」の速さ {教材ID: {文のID: 速さ}}。ない文は設定の速さを使う
+const slowRates = readLocal("slow-rates", {});
+
+const slowRate = (episodeId, sentenceId) => slowRates[episodeId]?.[sentenceId] ?? prefs.slow;
+
+function setSlowRate(episodeId, sentenceId, rate) {
+  const rates = { ...slowRates[episodeId], [sentenceId]: rate };
+  if (rate === prefs.slow) delete rates[sentenceId]; // 設定と同じなら、設定に従う状態に戻す
+  if (Object.keys(rates).length) slowRates[episodeId] = rates;
+  else delete slowRates[episodeId];
+  writeLocal("slow-rates", slowRates);
+}
+
 async function getJson(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);

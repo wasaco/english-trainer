@@ -229,7 +229,22 @@ body[data-size="4"] { --script-size: 1.9rem; }
 .sentence.current { background: var(--soft); }
 .row-play { flex: none; width: 44px; padding: 0; color: var(--accent); }
 .ja-toggle { flex: none; width: 44px; padding: 0; color: var(--muted); font-size: .85rem; }
-.sentence .row-play, .sentence .ja-toggle { border-color: transparent; background: none; }
+.sentence .row-play, .sentence .ja-toggle, .row-slow { border-color: transparent; background: none; }
+.sentence-side { flex: none; width: 44px; }
+.row-slow {
+  display: none;
+  width: 44px;
+  min-height: 32px;
+  margin-top: -6px; /* 1行の文でも、行の高さを増やさない */
+  padding: 0;
+  color: var(--accent);
+  font-size: .85rem;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.current .row-slow { display: block; }
 .sentence-body { flex: 1; min-width: 0; }
 .en { margin: 0; padding-top: 6px; font-size: var(--script-size); line-height: 1.65; cursor: pointer; }
 .w { padding: 2px 1px; border-radius: 4px; }
@@ -254,8 +269,11 @@ body[data-size="4"] { --script-size: 1.9rem; }
   color: var(--accent);
 }
 .sentence-tools svg { width: 18px; height: 18px; }
-.sentence-tools button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+:is(.sentence-tools, .speed-tools) button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .current .sentence-tools { display: flex; }
+.choosing .sentence-tools { display: none; }
+.speed-tools { display: flex; gap: 4px; margin: 2px 0 0 -12px; }
+.speed-tools button { flex: 0 1 44px; min-width: 0; min-height: 32px; padding: 0; font-size: .9rem; }
 body:not([data-mode="hide"]) .sentence-tools :is(.text-toggle, .dictate-open) { display: none; }
 
 /* 訳は「英語＋訳」では全部、それ以外では「訳」を押した文だけ表示する */
