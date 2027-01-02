@@ -175,6 +175,7 @@ async function openTalk(episodeId, tasks, free = false) {
     // 取り寄せている間に録音した分は残す
     talk.attempts = [...attempts, ...talk.attempts.filter((a) => !attempts.some((b) => b.recording === a.recording))];
     renderAttempts();
+    if (free) restoreTopics(attempts);
   } catch (error) {
     if (talk.episodeId === episodeId) renderAttempts(`Could not load your history: ${error.message}`);
   }
@@ -237,9 +238,11 @@ async function recordAnswer() {
   }
 }
 
-/** 比べる相手にする、前の回答。教材では同じ質問、Free talk では直前の回答。 */
-const previousAnswer = (attempt) => talk.attempts.findLast((a) =>
-  a.feedback?.transcript && a.at < attempt.at && (talk.free || a.prompt === attempt.prompt));
+/** 比べる相手にする、前の回答。同じ質問への回答を優先し、Free talk ではなければ直前の回答。 */
+function previousAnswer(attempt) {
+  const earlier = talk.attempts.filter((a) => a.feedback?.transcript && a.at < attempt.at);
+  return earlier.findLast((a) => a.prompt === attempt.prompt) || (talk.free ? earlier.at(-1) : undefined);
+}
 
 /** 保存済みの録音にフィードバックをもらい、記録に書き加える。 */
 async function requestFeedback(blob, attempt) {
@@ -275,6 +278,7 @@ function answerFollowUp(question) {
   };
   talk.tasks = talk.free ? [task] : [...talk.tasks.filter((t) => t.type !== "followup"), task];
   talk.index = talk.tasks.length - 1;
+  if (talk.free) keepFollowUp(task);
   resetAnswer();
   renderTalk();
   window.scrollTo(0, 0);
@@ -282,7 +286,7 @@ function answerFollowUp(question) {
 
 /** 録音を先に保存し、その後でフィードバックをもらう。途中で失敗しても録音は残る。 */
 async function sendAnswer(withFeedback) {
-  const { blob, episodeId } = talk;
+  const { blob, episodeId, free } = talk;
   const task = talk.tasks[talk.index];
   const current = () => talk.blob === blob; // 送信中に録り直しや移動をしていないか
   talk.error = "";
@@ -294,6 +298,7 @@ async function sendAnswer(withFeedback) {
         targets: task.target_phrases,
       });
       addActivity("speak", 1);
+      if (free) countTopic(task);
       if (!current()) return;
       talk.saved = attempt;
       talk.attempts.push(attempt);
@@ -481,6 +486,7 @@ function attemptBody(attempt) {
   body.append(english("p", "muted", attempt.prompt), load);
   if (attempt.feedback) body.append(attemptFeedback(attempt));
   else if (attempt.kind !== "shadow") body.append(...feedbackButton(attempt));
+  if (talk.free) body.append(retryButton(attempt));
   body.append(remove);
   return body;
 }
