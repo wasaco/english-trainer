@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-title" content="English">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <!-- 画面の言葉は英語。訳や解説は日本語なので、漢字の字形が崩れないよう lang は ja のままにする -->
 <body>
@@ -53,6 +53,14 @@
       <h2>History</h2>
       <ul id="attempts" class="rows"></ul>
     </section>
+  </main>
+
+  <main id="screen-talk" class="screen" hidden>
+    <h1>Talk</h1>
+    <div id="free-talk"></div>
+    <h2>History</h2>
+    <ul id="free-attempts" class="rows"></ul>
+    <button id="free-earlier" type="button" class="wide">Show earlier month</button>
   </main>
 
   <main id="screen-vocab" class="screen" hidden>
@@ -160,7 +168,7 @@
       <button id="reconnect" type="button">Change Google Drive connection</button>
     </div>
     <p class="hint">Refresh the list after adding or removing files directly in Drive.</p>
-    <p class="hint">App version: 9</p>
+    <p class="hint">App version: 10</p>
   </main>
 
   <footer id="player" hidden>
@@ -261,6 +269,9 @@
     <a href="#/" data-screen="home">
       <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home
     </a>
+    <a href="#/talk" data-screen="talk">
+      <svg viewBox="0 0 24 24"><path d="M4 5h16v11h-9l-5 4v-4H4zM8 9h8M8 12h5"/></svg>Talk
+    </a>
     <a href="#/vocab" data-screen="vocab">
       <svg viewBox="0 0 24 24"><path d="M8 7h12v13H8zM5 16V4h11"/></svg><span id="menu-vocab">Words</span>
     </a>
@@ -289,16 +300,18 @@
   </dialog>
 
   <!-- 画面を直したら、?v= と「App version」と sw.js の VERSION を同じ番号に上げる。古いファイルとの混在を防ぐため -->
-  <script src="episode.js?v=9"></script>
-  <script src="store.js?v=9"></script>
-  <script src="clip.js?v=9"></script>
-  <script src="home.js?v=9"></script>
-  <script src="vocab.js?v=9"></script>
-  <script src="player.js?v=9"></script>
-  <script src="dictation.js?v=9"></script>
-  <script src="missed.js?v=9"></script>
-  <script src="speak.js?v=9"></script>
-  <script src="progress.js?v=9"></script>
-  <script src="app.js?v=9"></script>
+  <script src="episode.js?v=10"></script>
+  <script src="store.js?v=10"></script>
+  <script src="clip.js?v=10"></script>
+  <script src="home.js?v=10"></script>
+  <script src="vocab.js?v=10"></script>
+  <script src="player.js?v=10"></script>
+  <script src="dictation.js?v=10"></script>
+  <script src="missed.js?v=10"></script>
+  <script src="feedback.js?v=10"></script>
+  <script src="speak.js?v=10"></script>
+  <script src="freetalk.js?v=10"></script>
+  <script src="progress.js?v=10"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

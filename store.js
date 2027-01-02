@@ -10,8 +10,9 @@ const KEEP_OFFLINE = 14; // 端末に控えておく教材の数。最近開い�
 const readLocal = (key, fallback) => JSON.parse(localStorage.getItem(key) || "null") ?? fallback;
 const writeLocal = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
-// 練習の設定(この端末の中だけ)。slow: 「Slow」の速さ、daily: 1日の聞き取りの件数、ja: 日本語を見せるか
-const prefs = { slow: 0.6, daily: 10, ja: true, ...readLocal("prefs", {}) };
+// 練習の設定(この端末の中だけ)。slow: 「Slow」の速さ、daily: 1日の聞き取りの件数、ja: 日本語を見せるか、
+// talk: Free talk の長さ(秒)
+const prefs = { slow: 0.6, daily: 10, ja: true, talk: 120,...readLocal("prefs", {}) };
 
 function setPref(name, value) {
   prefs[name] = value;
@@ -79,7 +80,11 @@ const localStore = {
   explain: needDrive,
   examples: needDrive,
   getSpeaking: async () => [],
-  getScores: async () => [],
+  getScores: async () => ({ scores: [], weekly: null }),
+  talkTopics: needDrive,
+  sayAgain: needDrive,
+  markSaid: needDrive,
+  weeklyReview: needDrive,
   syncActivity: async () => ({}),
   async syncDictation(episodeId, attempts) {
     const key = `dictation-${episodeId}`;
@@ -123,11 +128,16 @@ async function callDrive(action, data = {}, connection = savedConnection()) {
   }
   // 日本語の方は、前の版の GAS が返す文
   if (["unknown action", "不明な操作です"].includes(result.error)) throw new Error(OLD_GAS);
+  // 前の版の GAS は、Free talk の記録のIDを知らない
+  if (result.error === "Invalid lesson ID" && data.episodeId?.startsWith("free-")) throw new Error(OLD_GAS);
   if (result.error) throw new Error(result.error);
   return result;
 }
 
-const episodeKey = ({ id, updated }) => `/offline-episodes/${id}/${updated}`;
+// Gemini は m4a を audio/m4a と呼ぶ
+const geminiMime = (blob) => blob.type.split(";")[0].replace("audio/mp4", "audio/m4a");
+
+const episodeKey =({ id, updated }) => `/offline-episodes/${id}/${updated}`;
 
 const driveStore = {
   cachedList: () => readLocal("episode-list", []).filter((e) => e.id),
@@ -162,7 +172,13 @@ const driveStore = {
   explain: async (word, sentence) => (await callDrive("explain", { word, sentence })).item,
   examples: async (cards) => (await callDrive("examples", { cards })).items,
   getSpeaking: async (episodeId) => (await callDrive("getSpeaking", { episodeId })).attempts,
-  getScores: async () => (await callDrive("getScores")).scores,
+  getScores: () => callDrive("getScores"),
+  weeklyReview: async () => (await callDrive("weeklyReview")).weekly,
+  talkTopics: async (words, recent) => (await callDrive("talkTopics", { words, recent })).topics,
+  async sayAgain(blob) {
+    return (await callDrive("sayAgain", { mime: geminiMime(blob), audio: await toBase64(blob) })).heard;
+  },
+  markSaid: (item) => callDrive("markSaid", item),
   syncActivity: async (device, days) => (await callDrive("syncActivity", { device, days })).devices,
   syncDictation: async (episodeId, attempts) =>
     (await callDrive("syncDictation", { episodeId, attempts })).records,
@@ -177,10 +193,8 @@ const driveStore = {
   },
   deleteRecording: (recording) => callDrive("deleteRecording", { recording }),
   async feedback(blob, details) {
-    // Gemini は m4a を audio/m4a と呼ぶ
-    const mime = blob.type.split(";")[0].replace("audio/mp4", "audio/m4a");
     const audio = await toBase64(blob);
-    return (await callDrive("feedback", { ...details, mime, audio })).feedback;
+    return (await callDrive("feedback", { ...details, mime: geminiMime(blob), audio })).feedback;
   },
 };
 

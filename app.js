@@ -15,7 +15,7 @@ function showError(what, error) {
 // ---------- 画面の切り替え ----------
 // アドレスの # で切り替えるので、スマホの「戻る」がそのまま使える。
 
-const MENU_SCREENS = ["home", "vocab", "listening", "progress", "settings"];
+const MENU_SCREENS = ["home", "talk", "vocab", "listening", "progress", "settings"];
 const screenNow = { name: null, homeScroll: 0 };
 
 function route() {
@@ -35,6 +35,11 @@ function route() {
     syncVocab();
   }
   if (["listening", "drill"].includes(screenNow.name)) leaveListening();
+  if (["talk", "progress"].includes(screenNow.name)) { // 録音と言い直しを止める
+    cancelRecording();
+    speechSynthesis.cancel();
+    clip.audio.pause();
+  }
   screenNow.name = screen;
   showMessage("");
   for (const el of document.querySelectorAll(".screen")) el.hidden = el.id !== `screen-${screen}`;
@@ -50,6 +55,7 @@ function route() {
 
   if (screen === "home") renderHome();
   if (screen === "play") openEpisode(decodeURIComponent(id));
+  if (screen === "talk") openFreeTalk();
   if (screen === "vocab") renderVocab();
   if (screen === "listening") renderListening();
   if (screen === "drill") startDrill(id === "more");

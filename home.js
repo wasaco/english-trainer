@@ -90,6 +90,7 @@ function renderHomeTop() {
   if (due) todo("#/review", `Words: ${due} to review`);
   const clips = todayClips().length;
   if (clips) todo("#/drill", `Listening: ${clips} for today`);
+  todo("#/talk", "Free talk: get a topic");
   const { current, doneToday } = streaks(totalDays());
   if (current) {
     const link = element("a", "streak");

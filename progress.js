@@ -24,7 +24,11 @@ const DAILY = { listen: 180, speak: 1, words: 5, dictation: 5, clips: 5 };
 // devices: Drive から受け取った全端末の分
 const activity = readLocal("activity", null)
   || { device: crypto.randomUUID(), days: {}, devices: {}, dirty: [] };
-const records = { scores: readLocal("scores", []), error: "", syncing: false, skill: "overall", day: null };
+// weekly: 週のまとめ。mistake: 例を開いている直しの種類
+const records = {
+  scores: readLocal("scores", []), weekly: readLocal("weekly", null),
+  error: "", syncing: false, skill: "overall", day: null, mistake: null, making: false, weeklyError: "",
+};
 
 function addActivity(kind, amount, more = {}) {
   const date = today();
@@ -61,8 +65,10 @@ async function syncActivity() {
     const oldest = addDays(today(), -KEEP_DAYS);
     for (const date of Object.keys(activity.days)) if (date < oldest) delete activity.days[date];
     writeLocal("activity", activity);
-    records.scores = await store.getScores();
-    writeLocal("scores", records.scores);
+    const { scores, weekly = null } = await store.getScores();
+    Object.assign(records, { scores, weekly });
+    writeLocal("scores", scores);
+    writeLocal("weekly", weekly);
     records.error = "";
     records.synced = true;
   } catch (error) {
@@ -70,7 +76,8 @@ async function syncActivity() {
   } finally {
     records.syncing = false;
   }
-  if (!$("screen-progress").hidden) renderProgress();
+  // 言い直しの録音中に描き直すと、止めるボタンが消えてしまう
+  if (!$("screen-progress").hidden && !recorder.media) renderProgress();
   if (!$("screen-home").hidden) renderHomeTop();
 }
 
@@ -272,6 +279,103 @@ function lineChart(points, bands) {
   return [detail, chart, table];
 }
 
+// ---------- 苦手の傾向 ----------
+
+const MISTAKE_ANSWERS = 20;  // 傾向を見る回答の数
+const MISTAKE_EXAMPLES = 5;
+const WEEKLY_FIXES = 5;      // 週のまとめを作るのに必要な直しの数
+const WEEKLY_DAYS = 7;
+
+/** 直しの種類ごとに、出てきた回答の数を数える。多い順。 */
+function countMistakes(answers) {
+  const counts = new Map();
+  for (const { types } of answers) for (const type of types) counts.set(type, (counts.get(type) || 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]);
+}
+
+function mistakeRow(type, count, total) {
+  const open = records.mistake === type;
+  const row = textButton("", () => {
+    records.mistake = open ? null : type;
+    renderProgress();
+  }, "mistake");
+  row.setAttribute("aria-expanded", String(open));
+  const bar = element("progress");
+  bar.max = total;
+  bar.value = count;
+  bar.setAttribute("aria-hidden", "true");
+  row.append(element("span", "", MISTAKES[type] || MISTAKES.other),
+    element("span", "muted", `${count} of ${plural(total, "answer")}`), bar);
+  if (!open) return [row];
+  const examples = records.scores.flatMap((s) => s.fixes || [])
+    .filter((fix) => fix.type === type).slice(-MISTAKE_EXAMPLES).reverse();
+  return [row, ...examples.map((fix) => {
+    const item = element("div", "fix");
+    item.append(english("p", "before", fix.original), english("p", "after", fix.better));
+    return item;
+  })];
+}
+
+async function makeWeekly() {
+  records.making = true;
+  records.weeklyError = "";
+  renderProgress();
+  try {
+    records.weekly = await store.weeklyReview();
+    writeLocal("weekly", records.weekly);
+  } catch (error) {
+    records.weeklyError = error.message;
+  }
+  records.making = false;
+  if (!$("screen-progress").hidden && !recorder.media) renderProgress();
+}
+
+function weeklyView() {
+  const { weekly } = records;
+  const since = weekly?.at || 0;
+  const fixes = records.scores.filter((s) => s.at > since).reduce((n, s) => n + (s.fixes?.length || 0), 0);
+  const waited = !weekly || Date.now() - since >= WEEKLY_DAYS * DAY_MS;
+  const box = element("div", "card weekly");
+  if (weekly) {
+    box.append(element("p", "muted", `Weekly review · ${shortDate(dayOf(weekly.at))}`));
+    for (const { type, advice_ja } of weekly.points) {
+      box.append(element("h3", "", MISTAKES[type] || MISTAKES.other), element("p", "", advice_ja));
+    }
+    box.append(element("h3", "", "Say these"), ...weekly.drills.map((drill, index) => {
+      const item = element("div", "drill-line");
+      item.append(element("p", "", drill.ja), english("p", "after", drill.en), sayIt(drill.en, {
+        said: drill.said,
+        onPass(at) {
+          drill.said = at;
+          writeLocal("weekly", weekly);
+          return store.markSaid({ part: "drills", index });
+        },
+      }));
+      return item;
+    }));
+  }
+  if (records.making) box.append(element("p", "muted", "Creating your review…"));
+  else if (waited && fixes >= WEEKLY_FIXES) {
+    box.append(textButton(weekly ? "Make a new weekly review" : "Make a weekly review", makeWeekly, "primary wide"));
+  } else if (!weekly) {
+    box.append(element("p", "muted",
+      `Weekly review: ${plural(WEEKLY_FIXES - fixes, "more correction")} to go.`));
+  }
+  if (records.weeklyError) box.append(element("p", "error", records.weeklyError));
+  return box;
+}
+
+/** 種類が付いたフィードバック(版10から)がまだなければ、何も出さない。 */
+function mistakesView() {
+  const answers = records.scores.filter((s) => s.types).slice(-MISTAKE_ANSWERS);
+  if (!answers.length) return [];
+  const list = element("div", "mistakes");
+  const counts = countMistakes(answers);
+  if (counts.length) list.append(...counts.flatMap(([type, count]) => mistakeRow(type, count, answers.length)));
+  else list.append(element("p", "muted", "No corrections in your recent answers."));
+  return [element("h2", "", "Common mistakes"), list, weeklyView()];
+}
+
 // ---------- 画面 ----------
 
 function stat(value, label, note = "") {
@@ -304,6 +408,7 @@ function chartPoints(scored, days) {
 }
 
 function renderProgress() {
+  if (recorder.media) cancelRecording(); // 言い直しの途中で、別の項目を押したとき
   const days = totalDays();
   const { current, best, doneToday } = streaks(days);
   const scored = records.scores.filter((s) => s.scores);
@@ -339,7 +444,7 @@ function renderProgress() {
   const points = chartPoints(scored, days);
   const empty = records.skill === "dictation"
     ? "No dictation yet. Open a lesson, choose \"No text\", and type what you hear."
-    : "No scores yet. Answer a question in the Speak tab and get feedback.";
+    : "No scores yet. Answer a topic in Talk and get feedback.";
   const chart = element("div", "card chart");
   chart.append(...(points.length
     ? lineChart(points, records.skill !== "dictation") : [element("p", "muted", empty)]));
@@ -351,6 +456,7 @@ function renderProgress() {
     parts.push(element("p", "hint",
       "Scores are AI estimates and vary a little each time. Look at the trend, not a single score. Pronunciation is not scored."));
   }
+  parts.push(...mistakesView());
   if (records.error) parts.push(element("p", "hint", `Could not sync with Drive: ${records.error}`));
   $("progress").replaceChildren(...parts);
 }

@@ -304,9 +304,12 @@ function updateDueCount() {
   $("menu-vocab").textContent = count ? `Words ${count}` : "Words";
 }
 
-function speak(text) {
+/** 端末の声で読み上げる。onEnd は最後まで読み終えたときに呼ぶ。 */
+function speak(text, onEnd = null) {
   speechSynthesis.cancel();
   const voice = new SpeechSynthesisUtterance(text);
+  if (onEnd) voice.addEventListener("end", onEnd);
+  speak.voice = voice; // 読み終える前に片付けられて、end が届かなくなるのを防ぐ
   voice.lang = "en-US";
   voice.rate = state.rate;
   speechSynthesis.speak(voice);
@@ -317,8 +320,20 @@ const intervalLabel = (days) =>
     : days < 30 ? `in ${days} days` : `in ${Math.round(days / 30)} mo`;
 
 function cardStatus(card) {
-  if (!card.srs.last) return "New";
-  return `Review ${intervalLabel(daysBetween(today(), card.srs.due))}`;
+  const text = card.srs.last ? `Review ${intervalLabel(daysBetween(today(), card.srs.due))}` : "New";
+  return card.spoken ? `${text} · Used in speaking: ${card.spoken}` : text;
+}
+
+/** 話すときに使えた語句を数える。復習日は変えない。 */
+function countSpoken(phrases) {
+  let changed = false;
+  for (const id of new Set(phrases.map(cardId))) {
+    const card = vocab.cards[id];
+    if (!card || card.deleted) continue;
+    putCard({ ...card, spoken: (card.spoken || 0) + 1 });
+    changed = true;
+  }
+  if (changed) syncVocab();
 }
 
 const wordCount = (n) => `${n} ${n === 1 ? "word" : "words"}`;

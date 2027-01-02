@@ -2,13 +2,13 @@
 // 画面のファイルだけを控えておき、電波がなくてもアプリを開けるようにする。
 // 教材の控えは app.js が別のキャッシュ("episodes")で管理する。
 
-const VERSION = 9; // index.html の ?v= と同じ番号にする
+const VERSION = 10; // index.html の ?v= と同じ番号にする
 const CACHE = `shell-v${VERSION}`;
 const FILES = [
   "./",
   ...[
     "style.css", "episode.js", "store.js", "clip.js", "home.js", "vocab.js", "player.js",
-    "dictation.js", "missed.js", "speak.js", "progress.js", "app.js",
+    "dictation.js", "missed.js", "feedback.js", "speak.js", "freetalk.js", "progress.js", "app.js",
   ].map((name) => `${name}?v=${VERSION}`),
   "manifest.webmanifest",
   "icon.svg",

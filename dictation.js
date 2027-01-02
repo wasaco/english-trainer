@@ -286,12 +286,7 @@ function dictationResult(graded, text, previous) {
   const score = element("p", "dictation-score", `${percent(graded)}%`);
   score.append(element("small", "muted", ` ${graded.correct} of ${graded.total} words`
     + (previous ? ` · last time ${percent(previous)}%` : "")));
-  const line = english("p", "dictation-diff");
-  for (const { kind, text: word } of graded.parts) {
-    const el = element(kind === "ok" ? "span" : kind === "miss" ? "mark" : "s", kind, word);
-    line.append(el, " ");
-  }
-  const parts = [score, line];
+  const parts = [score, diffLine(graded.parts)];
   if (graded.parts.some((p) => p.kind !== "ok")) {
     const key = element("p", "hint");
     key.append(element("mark", "miss", "missed"), " ", element("s", "extra", "not in the sentence"));

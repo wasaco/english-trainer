@@ -312,6 +312,7 @@ function renderEpisode(episode) {
 async function openEpisode(id) {
   state.wanted = id;
   if (state.loaded === id) {
+    if (talk.episodeId !== id) openTalk(id, state.episode.speaking); // Free talk から戻ったとき
     goToSentence();
     return;
   }
@@ -335,7 +336,7 @@ async function openEpisode(id) {
     loadHeard(id);
     showSlowRates();
     resumePosition(id);
-    openTalk(id, episode);
+    openTalk(id, episode.speaking);
     openDictation(id);
     markMissed();
     showPlayTab("script");
