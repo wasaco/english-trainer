@@ -218,6 +218,7 @@ $("connect-form").addEventListener("submit", async (event) => {
   await syncVocab();
   syncMissed();
   syncTopics();
+  syncProgress();
   syncActivity();
   route();
 });
@@ -239,4 +240,5 @@ if (screenNow.name !== "play") loadList();
 syncVocab();
 syncMissed();
 syncTopics();
+syncProgress();
 syncActivity();

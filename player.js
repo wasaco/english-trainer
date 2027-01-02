@@ -388,6 +388,7 @@ function leavePlay() {
   pausePlayback();
   clip.audio.pause();
   cancelRecording();
+  syncProgress();
   syncDictation();
   syncActivity();
 }
@@ -605,7 +606,9 @@ function savePosition(finished = false) {
   if (!state.loaded || !audio.currentTime) return;
   state.savedAt = Date.now();
   const t = finished ? 0 : audio.currentTime;
-  recordProgress(state.loaded, t, finished || audio.currentTime > state.duration * 0.97,
+  // 終わりの音楽を聞かずに閉じても、文をすべて聞いていれば「Done」にする
+  const allHeard = state.heard.length > 0 && !state.heard.includes("0");
+  recordProgress(state.loaded, t, finished || allHeard || audio.currentTime > state.duration * 0.97,
     state.heard.join(""));
 }
 
@@ -640,6 +643,7 @@ audio.addEventListener("ended", () => {
   if (single) finishRange();
   else if (state.timed) markHeard(state.current, state.sentences.length - 1);
   savePosition(!single);
+  syncProgress();
   updatePlayer();
 });
 

@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-title" content="English">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <!-- 画面の言葉は英語。訳や解説は日本語なので、漢字の字形が崩れないよう lang は ja のままにする -->
 <body>
@@ -20,6 +20,7 @@
     <h1>Home</h1>
     <div id="home-top"></div>
     <h2>Lessons</h2>
+    <p id="home-status" class="hint" role="status"></p>
     <input id="search" type="search" placeholder="Search by title or topic" aria-label="Search lessons" hidden>
     <div id="collections" class="chips" role="group" aria-label="Source"></div>
     <div id="states" class="chips small" role="group" aria-label="Status"></div>
@@ -185,7 +186,7 @@
       <button id="reconnect" type="button">Change Google Drive connection</button>
     </div>
     <p class="hint">Refresh the list after adding or removing files directly in Drive.</p>
-    <p class="hint">App version: 11</p>
+    <p class="hint">App version: 12</p>
   </main>
 
   <footer id="player" hidden>
@@ -317,18 +318,18 @@
   </dialog>
 
   <!-- 画面を直したら、?v= と「App version」と sw.js の VERSION を同じ番号に上げる。古いファイルとの混在を防ぐため -->
-  <script src="episode.js?v=11"></script>
-  <script src="store.js?v=11"></script>
-  <script src="clip.js?v=11"></script>
-  <script src="home.js?v=11"></script>
-  <script src="vocab.js?v=11"></script>
-  <script src="player.js?v=11"></script>
-  <script src="dictation.js?v=11"></script>
-  <script src="missed.js?v=11"></script>
-  <script src="feedback.js?v=11"></script>
-  <script src="speak.js?v=11"></script>
-  <script src="freetalk.js?v=11"></script>
-  <script src="progress.js?v=11"></script>
-  <script src="app.js?v=11"></script>
+  <script src="episode.js?v=12"></script>
+  <script src="store.js?v=12"></script>
+  <script src="clip.js?v=12"></script>
+  <script src="home.js?v=12"></script>
+  <script src="vocab.js?v=12"></script>
+  <script src="player.js?v=12"></script>
+  <script src="dictation.js?v=12"></script>
+  <script src="missed.js?v=12"></script>
+  <script src="feedback.js?v=12"></script>
+  <script src="speak.js?v=12"></script>
+  <script src="freetalk.js?v=12"></script>
+  <script src="progress.js?v=12"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>

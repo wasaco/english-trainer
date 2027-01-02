@@ -8,16 +8,73 @@ const STATE_NAMES = { all: "All", new: "New", started: "In progress", done: "Don
 
 const home = { episodes: [], collection: "all", state: "all", query: "", shown: PAGE_SIZE };
 
-// ---------- 聞いた記録(この端末の中だけ) ----------
+// ---------- 聞いた記録 ----------
 
 // { 教材のID: { t: 止めた位置, done: 最後まで聞いたか, at: 最後に聞いた時刻, heard } }
 // heard: 文ごとに、終わりまで聞いたら 1、まだなら 0 を並べた文字列
+// まず端末に保存し、後から Drive とそろえる
 const progress = readLocal("progress", {});
+// dirty: まだ Drive に送っていない教材のID。版11までの記録には印がないので、最初にすべて送る
+const progressSync = {
+  dirty: new Set(readLocal("progress-dirty", Object.keys(progress))), syncing: false, error: "",
+};
+
+// 版11までは、文をすべて聞いても、終わりの音楽の前で閉じると「Done」にならなかった
+for (const [id, entry] of Object.entries(progress)) {
+  if (!entry.done && entry.heard && !entry.heard.includes("0")) {
+    entry.done = true;
+    progressSync.dirty.add(id);
+  }
+}
+
+function saveProgress() {
+  writeLocal("progress", progress);
+  writeLocal("progress-dirty", [...progressSync.dirty]);
+}
+
+/** 位置は新しい方を使い、聞いた文と「Done」は両方を合わせる。Code.gs の mergeProgress_ と同じ。 */
+function mergeProgress(a, b) {
+  if (!a || !b) return a || b;
+  const [older, newer] = a.at > b.at ? [b, a] : [a, b];
+  const heard = older.heard?.length === newer.heard?.length
+    ? [...(newer.heard || "")].map((x, i) => (older.heard[i] === "1" ? "1" : x)).join("")
+    : newer.heard;
+  return { ...newer, done: Boolean(older.done || newer.done), heard };
+}
 
 function recordProgress(id, t, finished, heard) {
-  progress[id] = { t, done: finished || Boolean(progress[id]?.done), at: Date.now(), heard };
-  writeLocal("progress", progress);
+  const saved = progress[id];
+  const entry = mergeProgress(saved, { t, done: finished, at: Date.now(), heard });
+  // 開いただけで聞いていなければ書き換えない。別の端末の新しい位置を、古い位置で上書きしないため
+  if (saved && Math.abs(saved.t - t) < 0.5 && saved.done === entry.done && saved.heard === entry.heard) return;
+  progress[id] = entry;
+  progressSync.dirty.add(id);
+  saveProgress();
 }
+
+async function syncProgress() {
+  if (progressSync.syncing || (!LOCAL && !savedConnection())) return;
+  progressSync.syncing = true;
+  const sent = [...progressSync.dirty].filter((id) => progress[id]).map((id) => ({ ...progress[id], id }));
+  try {
+    const items = await store.syncProgress(sent);
+    for (const { id, at } of sent) if (progress[id].at === at) progressSync.dirty.delete(id);
+    for (const { id, ...item } of items) {
+      progress[id] = mergeProgress(progress[id], item);
+      if (id === state.loaded) [...(item.heard || "")].forEach((x, i) => { if (x === "1") markHeard(i); });
+    }
+    progressSync.error = "";
+    saveProgress();
+  } catch (error) {
+    progressSync.error = error.message;
+  } finally {
+    progressSync.syncing = false;
+  }
+  if (!$("screen-home").hidden) renderHome();
+}
+
+window.addEventListener("online", syncProgress);
+document.addEventListener("visibilitychange", syncProgress); // 閉じるときに送り、戻ったときに受け取る
 
 const listenState = ({ id }) =>
   !progress[id] ? "new" : progress[id].done ? "done" : "started";
@@ -153,6 +210,8 @@ function renderHome() {
   );
   $("states").replaceChildren(...Object.entries(STATE_NAMES).map(([key, label]) =>
     chip(label, home.state === key, () => setFilter({ state: key }))));
+  $("home-status").textContent = progressSync.error === OLD_GAS
+    ? `Your listening history stays on this device for now. ${OLD_GAS}` : "";
   $("search").hidden = home.episodes.length < SEARCH_FROM;
   renderList();
 }
