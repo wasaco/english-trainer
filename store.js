@@ -10,6 +10,14 @@ const KEEP_OFFLINE = 14; // 端末に控えておく教材の数。最近開い�
 const readLocal = (key, fallback) => JSON.parse(localStorage.getItem(key) || "null") ?? fallback;
 const writeLocal = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
+// 練習の設定(この端末の中だけ)。slow: 「Slow」の速さ、daily: 1日の聞き取りの件数、ja: 日本語を見せるか
+const prefs = { slow: 0.6, daily: 10, ja: true, ...readLocal("prefs", {}) };
+
+function setPref(name, value) {
+  prefs[name] = value;
+  writeLocal("prefs", prefs);
+}
+
 async function getJson(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);

@@ -34,7 +34,7 @@ function route() {
     speechSynthesis.cancel();
     syncVocab();
   }
-  if (screenNow.name === "listening") leaveListening();
+  if (["listening", "drill"].includes(screenNow.name)) leaveListening();
   screenNow.name = screen;
   showMessage("");
   for (const el of document.querySelectorAll(".screen")) el.hidden = el.id !== `screen-${screen}`;
@@ -52,7 +52,8 @@ function route() {
   if (screen === "play") openEpisode(decodeURIComponent(id));
   if (screen === "vocab") renderVocab();
   if (screen === "listening") renderListening();
-  if (screen === "review") startReview(name === "practice");
+  if (screen === "drill") startDrill(id === "more");
+  if (screen === "review") startReview(name === "practice", id);
   if (screen === "vocab" || screen === "review") fillExamples();
   if (screen === "settings") loadSettings();
   if (screen === "progress") {
@@ -69,6 +70,7 @@ for (const button of document.querySelectorAll("[data-go]")) {
 // 直接この画面を開いたときは戻る先がないので、行き先を決めておく
 $("play-back").addEventListener("click", () => { location.hash = "#/"; });
 $("review-close").addEventListener("click", () => location.replace("#/vocab"));
+$("drill-close").addEventListener("click", () => location.replace("#/listening"));
 
 // ---------- 設定 ----------
 
@@ -114,6 +116,23 @@ async function loadSettings() {
   $("settings-error").textContent = "";
   $("settings-form").hidden = false;
 }
+
+/** 練習の設定は、変えたその場で端末に保存する。 */
+function showPrefs() {
+  $("set-daily").value = prefs.daily;
+  $("set-slow").value = prefs.slow;
+  $("slow-text").textContent = `${prefs.slow.toFixed(2)}×`;
+}
+$("practice-form").addEventListener("submit", (event) => event.preventDefault());
+$("set-daily").addEventListener("change", (event) => {
+  setPref("daily", clamp(Math.round(Number(event.target.value)) || 10, 1, 50));
+  showPrefs();
+});
+$("set-slow").addEventListener("input", (event) => {
+  setPref("slow", Number(event.target.value));
+  showPrefs();
+});
+showPrefs();
 
 $("add-topic").addEventListener("click", () => addTopicRow());
 $("settings-form").addEventListener("submit", async (event) => {

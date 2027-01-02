@@ -10,11 +10,12 @@ const home = { episodes: [], collection: "all", state: "all", query: "", shown: 
 
 // ---------- 聞いた記録(この端末の中だけ) ----------
 
-// { 教材のID: { t: 止めた位置, done: 最後まで聞いたか, at: 最後に聞いた時刻 } }
+// { 教材のID: { t: 止めた位置, done: 最後まで聞いたか, at: 最後に聞いた時刻, heard } }
+// heard: 文ごとに、終わりまで聞いたら 1、まだなら 0 を並べた文字列
 const progress = readLocal("progress", {});
 
-function recordProgress(id, t, finished) {
-  progress[id] = { t, done: finished || Boolean(progress[id]?.done), at: Date.now() };
+function recordProgress(id, t, finished, heard) {
+  progress[id] = { t, done: finished || Boolean(progress[id]?.done), at: Date.now(), heard };
   writeLocal("progress", progress);
 }
 
@@ -79,13 +80,16 @@ function renderHomeTop() {
     }
     parts.push(card);
   }
-  const due = dueCards().length;
-  if (due) {
+  const todo = (href, text) => {
     const card = element("a", "card review-link");
-    card.href = "#/review";
-    card.append(element("strong", "", `${wordCount(due)} to review`), element("span", "muted", "Start"));
+    card.href = href;
+    card.append(element("strong", "", text), element("span", "muted", "Start"));
     parts.push(card);
-  }
+  };
+  const due = dueCards().length;
+  if (due) todo("#/review", `Words: ${due} to review`);
+  const clips = todayClips().length;
+  if (clips) todo("#/drill", `Listening: ${clips} for today`);
   const { current, doneToday } = streaks(totalDays());
   if (current) {
     const link = element("a", "streak");

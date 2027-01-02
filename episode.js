@@ -23,6 +23,30 @@ function textButton(label, onClick, className) {
   return button;
 }
 
+const ICONS = {
+  mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+  keyboard: "M3 6h18v12H3zM7 10h.01M12 10h.01M17 10h.01M8 14h8",
+  eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  eyeOff: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 4l16 16",
+  bookmark: "M6 3h12v18l-6-5-6 5z",
+};
+
+/** ボタンの中身を絵にする。名前は、読み上げとマウスを乗せたときに使う。 */
+function setIcon(button, icon, label) {
+  const image = svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+  image.append(svg("path", { d: ICONS[icon] }));
+  button.replaceChildren(image);
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+
+function iconButton(icon, label, className) {
+  const button = element("button", className);
+  button.type = "button";
+  setIcon(button, icon, label);
+  return button;
+}
+
 const clock = (sec) =>
   `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
@@ -88,7 +112,8 @@ function upgradeLine(line) {
 /** どちらの版の教材も、画面で使う形にする。 */
 function toEpisode(raw) {
   const lines = raw.lines.map(upgradeLine);
-  const sentences = lines.flatMap((line) => line.sentences);
+  const sentences = lines.flatMap((line) =>
+    line.sentences.map((s) => Object.assign(s, { lineJa: line.ja })));
   sentences.forEach((sentence, i) => {
     sentence.id ||= `s${i + 1}`;
     sentence.index = i;

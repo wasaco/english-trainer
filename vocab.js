@@ -74,6 +74,12 @@ const isDue = (card) => !card.srs.last || card.srs.due <= today();
 const dueCards = () => activeCards()
   .filter(isDue)
   .sort((a, b) => a.srs.due.localeCompare(b.srs.due));
+
+// 種類。文だけは印を付けて保存し、ほかは語数で見分ける
+const TYPE_NAMES = { all: "All", word: "Words", phrase: "Phrases", sentence: "Sentences" };
+const cardType = (card) => card.type || (/\s/.test(card.phrase.trim()) ? "phrase" : "word");
+const ofType = (cards, type) => (type === "all" ? cards : cards.filter((c) => cardType(c) === type));
+
 const isSaved = (phrase) => {
   const card = vocab.cards[cardId(phrase)];
   return Boolean(card && !card.deleted);
@@ -94,6 +100,7 @@ function putCard(card) {
 
 function addCard(item, sentence, target) {
   putCard({
+    ...(item.type && { type: item.type }),
     id: cardId(item.phrase),
     phrase: item.phrase,
     meaning_ja: item.meaning_ja,
@@ -121,7 +128,7 @@ async function fillExamples() {
   try {
     for (;;) {
       const batch = activeCards()
-        .filter((c) => !c.examples && !filling.tried.has(c.id))
+        .filter((c) => !c.examples && cardType(c) !== "sentence" && !filling.tried.has(c.id))
         .sort((a, b) => a.srs.due.localeCompare(b.srs.due)) // すぐ復習する語句から
         .slice(0, EXAMPLE_BATCH);
       if (!batch.length) break;
@@ -170,7 +177,7 @@ function cardDetails(card) {
       box.append(row);
     }
   }
-  if (!card.examples) {
+  if (!card.examples && cardType(card) !== "sentence") {
     if (filling.busy) box.append(element("p", "hint", "Creating more examples…"));
     else if (filling.error) {
       box.append(element("p", "hint", `Could not create more examples: ${filling.error}`));
@@ -316,27 +323,38 @@ function cardStatus(card) {
 
 const wordCount = (n) => `${n} ${n === 1 ? "word" : "words"}`;
 
+const ADD_HINTS = {
+  word: "In a lesson, press and hold a word, then choose \"Add to words\".",
+  phrase: "In a lesson, tap the bookmark under a sentence, choose the first and last words, then \"+ Words\".",
+  sentence: "In a lesson, tap the bookmark under a sentence, then \"+ Words\".",
+};
+
+const cardList = { type: "all" }; // 一覧と復習で選んでいる種類
+
 function renderVocab() {
-  const total = activeCards().length;
-  const due = dueCards().length;
+  const { type } = cardList;
+  const total = ofType(activeCards(), type).length;
+  const due = ofType(dueCards(), type).length;
+  $("card-types").replaceChildren(...Object.entries(TYPE_NAMES).map(([key, label]) =>
+    chip(`${label} ${ofType(activeCards(), key).length}`, key === type, () => {
+      cardList.type = key;
+      renderVocab();
+    })));
   const top = [
-    element("strong", "number", total && !due ? "All done for today" : `${wordCount(due)} to review`),
+    element("strong", "number", total && !due ? "All done for today" : `${due} to review`),
   ];
-  if (!total) {
-    top.push(element("p", "muted",
-      "In a lesson, press and hold a word (or double-tap it), then choose \"Add to words\"."));
-  }
-  if (due) top.push(textButton("Start review", () => { location.hash = "#/review"; }, "primary wide"));
+  if (!total) top.push(element("p", "muted", ADD_HINTS[type] || ADD_HINTS.word));
+  const path = type === "all" ? "" : `/${type}`;
+  if (due) top.push(textButton("Start review", () => { location.hash = `#/review${path}`; }, "primary wide"));
   if (total) {
-    top.push(textButton("Free practice", () => { location.hash = "#/practice"; }, "wide"),
-      element("p", "hint", "Free practice covers all words and does not change review dates."));
+    top.push(textButton("Free practice", () => { location.hash = `#/practice${path}`; }, "wide"),
+      element("p", "hint", "Free practice covers everything in this group and does not change review dates."));
   }
   $("vocab-top").replaceChildren(...top);
   $("vocab-status").textContent = vocab.error
     ? `${vocab.dirty.size} changes not saved to Drive yet. Will retry next time (${vocab.error})`
     : "";
-  $("cards-title").textContent = `Saved words ${total}`;
-  $("card-search").hidden = total < SEARCH_FROM;
+  $("card-search").hidden = activeCards().length < SEARCH_FROM;
   renderCards();
 }
 
@@ -344,12 +362,13 @@ const openCards = new Set(); // 一覧で開いている語句。描き直して
 
 function renderCards() {
   const query = $("card-search").value.trim().toLowerCase();
-  const cards = activeCards()
+  const cards = ofType(activeCards(), cardList.type)
     .filter((c) => `${c.phrase} ${c.meaning_ja}`.toLowerCase().includes(query))
     .sort((a, b) => a.srs.due.localeCompare(b.srs.due));
   $("cards").replaceChildren(...cards.map((card) => {
     const li = element("li");
-    const head = element("div", "phrase-head");
+    // 文は長いので、ボタンを下の行に置く
+    const head = element("div", cardType(card) === "sentence" ? "phrase-head long" : "phrase-head");
     head.append(
       english("strong", "", card.phrase),
       textButton("Listen", () => speak(card.phrase)),
@@ -380,7 +399,7 @@ function renderCards() {
 // ---------- 復習 ----------
 
 // practice が true のときは自由練習で、復習日を変えない
-const review = { queue: [], open: false, practice: false, total: 0 };
+const review = { queue: [], open: false, practice: false, total: 0, type: "all" };
 
 /** 頭文字だけのヒント。例: get back on track → g__ b___ o_ t____ */
 const hintOf = (phrase) => phrase.replace(/[A-Za-z0-9][A-Za-z0-9'’]*/g,
@@ -394,9 +413,10 @@ function shuffle(list) {
   return list;
 }
 
-function startReview(practice) {
+function startReview(practice, type) {
   review.practice = practice;
-  review.queue = practice ? shuffle(activeCards()).map((c) => c.id) : dueCards().map((c) => c.id);
+  review.type = TYPE_NAMES[type] ? type : "all";
+  review.queue = ofType(practice ? shuffle(activeCards()) : dueCards(), review.type).map((c) => c.id);
   review.total = review.queue.length;
   review.open = false;
   renderReview();
@@ -405,12 +425,13 @@ function startReview(practice) {
 function renderReview() {
   const box = $("review");
   const card = vocab.cards[review.queue[0]];
-  const name = review.practice ? "Free practice" : "Review";
+  const name = (review.practice ? "Free practice" : "Review")
+    + (review.type === "all" ? "" : ` · ${TYPE_NAMES[review.type]}`);
   if (!card) {
     $("review-title").textContent = name;
-    const next = activeCards().map((c) => c.srs.due).filter((d) => d > today()).sort()[0];
+    const next = ofType(activeCards(), review.type).map((c) => c.srs.due).filter((d) => d > today()).sort()[0];
     const text = !review.total ? "Nothing to review right now."
-      : review.practice ? "You practiced all your words."
+      : review.practice ? "You practiced everything in this group."
         : `All done for today.${next ? ` Next review ${intervalLabel(daysBetween(today(), next))}.` : ""}`;
     box.replaceChildren(element("p", "empty", text),
       textButton("Back to words", () => location.replace("#/vocab"), "primary wide"));

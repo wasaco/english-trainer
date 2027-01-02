@@ -16,11 +16,11 @@ const CHART_POINTS = 30;   // グラフに出す点の数
 const KEEP_DAYS = 400;
 
 // 1日と数える条件。どれか1つで足りる
-const DAILY = { listen: 180, speak: 1, words: 5, dictation: 5 };
+const DAILY = { listen: 180, speak: 1, words: 5, dictation: 5, clips: 5 };
 
 // ---------- 練習量(端末ごとに数え、表示のときに合計する) ----------
 
-// days: この端末の { 日付: { listen(秒), speak, words, dictation, correct, total } }
+// days: この端末の { 日付: { listen(秒), speak, words, dictation, correct, total, clips(聞き取りの件数) } }
 // devices: Drive から受け取った全端末の分
 const activity = readLocal("activity", null)
   || { device: crypto.randomUUID(), days: {}, devices: {}, dirty: [] };
@@ -130,7 +130,7 @@ function streaks(days) {
 function intensity(day) {
   if (!isActiveDay(day)) return 0;
   const amount = Math.min(3, (day.listen || 0) / 300) + (day.speak || 0) * 1.5
-    + (day.words || 0) / 10 + (day.dictation || 0) / 5;
+    + (day.words || 0) / 10 + (day.dictation || 0) / 5 + (day.clips || 0) / 5;
   return amount < 1.5 ? 1 : amount < 3 ? 2 : amount < 5 ? 3 : 4;
 }
 
@@ -144,6 +144,7 @@ function describeDay(date, day = {}) {
     day.speak && `${plural(day.speak, "recording")}`,
     day.words && `${plural(day.words, "word")} reviewed`,
     day.dictation && `${plural(day.dictation, "sentence")} dictated`,
+    day.clips && `${plural(day.clips, "listening clip")}`,
   ].filter(Boolean);
   return `${shortDate(date)}: ${parts.join(", ") || "no practice"}`;
 }
@@ -322,6 +323,7 @@ function renderProgress() {
     plural(week.speak || 0, "recording"),
     `${plural(week.words || 0, "word")} reviewed`,
     `${plural(week.dictation || 0, "sentence")} dictated${week.total ? ` (${percent(week)}%)` : ""}`,
+    plural(week.clips || 0, "listening clip"),
   ].join(" · "));
 
   const names = { ...SKILLS, dictation: "Dictation" };

@@ -99,6 +99,8 @@ svg {
 .phrase-head { display: flex; gap: 8px; align-items: center; }
 .phrase-head strong { flex: 1; min-width: 0; }
 .phrase-head button { flex: none; font-size: .9rem; }
+.phrase-head.long { flex-wrap: wrap; }
+.phrase-head.long strong { flex-basis: 100%; }
 
 progress { width: 100%; height: 4px; border: 0; border-radius: 2px; background: var(--line); overflow: hidden; }
 progress::-webkit-progress-bar { background: var(--line); }
@@ -195,7 +197,27 @@ body[data-size="4"] { --script-size: 1.9rem; }
 
 .turn { margin-bottom: 18px; }
 .speaker { color: var(--muted); font-size: .85rem; }
-.section { margin: 24px 0 8px; scroll-margin-top: 60px; color: var(--accent); }
+/* 畳める区切り */
+.part { border-top: 1px solid var(--line); }
+.part-head { width: 100%; padding: 10px 4px; border: 0; border-radius: 0; background: none; text-align: left; }
+.part-head.here { box-shadow: inset 3px 0 var(--accent); }
+.part-line { display: flex; gap: 10px; align-items: baseline; }
+.part-line::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.part-head[aria-expanded="true"] .part-line::before { transform: rotate(45deg); }
+.part-line strong { flex: 1; min-width: 0; line-height: 1.4; }
+.part-head progress { display: block; margin-top: 8px; }
+.part-body { padding: 4px 0 8px; }
+.sentence.heard:not(.current) .row-play { color: var(--muted); opacity: .55; }
 .sentence {
   display: flex;
   gap: 8px;
@@ -220,9 +242,19 @@ body[data-size="4"] { --script-size: 1.9rem; }
 .w.picked { background: var(--accent); color: var(--on-accent); }
 .w.selected { outline: 2px solid var(--accent); }
 .w.now { background: var(--word); }
-.sentence-tools { display: none; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
-.sentence-tools button { min-height: 40px; font-size: .85rem; color: var(--accent); }
-.sentence-tools button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.sentence-tools { display: none; gap: 4px; margin: 2px 0 0 -12px; }
+.sentence-tools button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--accent);
+}
+.sentence-tools svg { width: 18px; height: 18px; }
+.sentence-tools button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .current .sentence-tools { display: flex; }
 body:not([data-mode="hide"]) .sentence-tools :is(.text-toggle, .dictate-open) { display: none; }
 
@@ -268,6 +300,7 @@ body[data-mode="hide"] .sentence:not(.revealed) .en { filter: blur(7px); }
 .panel-head .icon { border-color: transparent; background: none; }
 #word-note, #shadow-status, #missed-status { margin: 2px 0 10px; font-size: .95rem; }
 #word-note:empty { display: none; }
+#missed-actions { display: grid; grid-template-columns: 1fr 1fr; }
 
 /* ---------- 話す ---------- */
 
@@ -304,9 +337,31 @@ summary { min-height: 32px; cursor: pointer; }
 /* ---------- 聞き取りの記録 ---------- */
 
 .switch { margin-bottom: 16px; }
+#listening-lesson { width: 100%; margin-bottom: 10px; }
+.card > .wide:first-child { margin-top: 0; }
+#listening > li { padding: 8px 0; }
 .missed-head { display: flex; gap: 10px; align-items: center; }
-.missed-head > div { flex: 1; min-width: 0; }
-.missed-head p { margin: 0; }
+.missed-title {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  line-height: 1.45;
+  text-align: left;
+}
+.missed-title > * { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.missed-title .muted { font-size: .82rem; -webkit-line-clamp: 1; }
+.missed-title[aria-expanded="true"] > * { -webkit-line-clamp: none; }
+#drill .question { margin-top: 12px; }
+#drill .actions { margin-top: 16px; }
+#drill .missed-text { margin-top: 16px; font-size: 1.15rem; }
+.drill-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.drill-top button { min-height: 40px; border-radius: 20px; font-size: .9rem; }
+.drill-top button[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); color: var(--accent); }
+.grades.two { grid-template-columns: 1fr 1fr; }
 .missed-text { margin: 8px 0; }
 .missed-text mark { padding: 0 2px; border-radius: 4px; background: var(--word); color: inherit; }
 #listening .actions { margin-top: 8px; }

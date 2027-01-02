@@ -240,7 +240,7 @@ function renderLastAttempt() {
 function checkDictation() {
   const { input, actions, result, sentence, typed } = dictation.box;
   if (!typed()) {
-    result.replaceChildren(element("p", "hint", "Type at least one word, or tap the blurred text to see it."));
+    result.replaceChildren(element("p", "hint", "Type at least one word, or tap the eye icon to see the text."));
     return;
   }
   const words = sentence.words.map((w) => w.w);
